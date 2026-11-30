@@ -1,81 +1,68 @@
 from django import forms
-from django.contrib.auth.forms import UserCreationForm
-from .models import User
+from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 
-PUBLIC_ROLE_CHOICES = [
-    (User.Role.TEAM_MANAGER, "Team Manager"),
-    (User.Role.PLAYER, "Competitive Player"),
-    (User.Role.ORGANIZER, "Tournament Organizer"),
-]
+User = get_user_model()
 
 
-class BootstrapFormMixin:
+class CustomUserCreationForm(UserCreationForm):
+    class Meta:
+        model = User
+        fields = [
+            f.name
+            for f in User._meta.fields
+            if f.name
+            not in (
+                "id",
+                "password",
+                "last_login",
+                "is_superuser",
+                "is_staff",
+                "is_active",
+                "date_joined",
+            )
+        ]
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
-            if isinstance(field.widget, forms.CheckboxInput):
-                field.widget.attrs.update({"class": "form-check-input"})
-            elif isinstance(field.widget, forms.Select):
-                field.widget.attrs.update({"class": "form-select"})
-            else:
-                field.widget.attrs.update({"class": "form-control"})
+            existing = field.widget.attrs.get("class", "")
+            css_cls = "form-select" if isinstance(field.widget, forms.Select) else "form-control"
+            field.widget.attrs["class"] = f"{existing} {css_cls}".strip()
 
 
-class UserRegistrationForm(BootstrapFormMixin, UserCreationForm):
-    email = forms.EmailField(required=True)
-    first_name = forms.CharField(max_length=150, required=True)
-    last_name = forms.CharField(max_length=150, required=True)
-    role = forms.ChoiceField(choices=PUBLIC_ROLE_CHOICES, required=True)
+class CustomLoginForm(AuthenticationForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            existing = field.widget.attrs.get("class", "")
+            field.widget.attrs["class"] = f"{existing} form-control".strip()
 
+
+class ProfileUpdateForm(forms.ModelForm):
     class Meta:
         model = User
-        fields = (
-            "username",
-            "email",
-            "first_name",
-            "last_name",
-            "role",
-            "in_game_name",
-            "password1",
-            "password2",
-        )
+        fields = [
+            f.name
+            for f in ("username", "email", "ign", "discord_tag", "contact_number", "avatar")
+            if f in [field.name for field in User._meta.fields]
+        ]
 
-    def clean_email(self) -> str:
-        email = self.cleaned_data.get("email", "").strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("An account with this email address already exists.")
-        return email
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            existing = field.widget.attrs.get("class", "")
+            field.widget.attrs["class"] = f"{existing} form-control".strip()
 
-
-class UserProfileUpdateForm(BootstrapFormMixin, forms.ModelForm):
-    class Meta:
-        model = User
-        fields = (
-            "first_name",
-            "last_name",
-            "email",
-            "in_game_name",
-            "discord_tag",
-            "contact_number",
-            "avatar",
-        )
-
-    def clean_email(self) -> str:
-        email = self.cleaned_data.get("email", "").strip().lower()
-        if User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
-            raise forms.ValidationError("Another account is already using this email address.")
-        return email
-
-
-class AdminUserManageForm(BootstrapFormMixin, forms.ModelForm):
-    class Meta:
-        model = User
-        fields = (
-            "first_name",
-            "last_name",
-            "email",
-            "role",
-            "in_game_name",
-            "discord_tag",
-            "is_active",
-        )
+    # ISS-02 Resolution: Server-side image type & size validation for avatar uploads
+    def clean_avatar(self):
+        avatar = self.cleaned_data.get("avatar")
+        if avatar and hasattr(avatar, "size"):
+            max_bytes = 2 * 1024 * 1024  # 2 MB
+            if avatar.size > max_bytes:
+                raise forms.ValidationError("Avatar image must be 2 MB or smaller.")
+            allowed_types = ("image/jpeg", "image/png", "image/webp")
+            content_type = getattr(avatar, "content_type", "")
+            if content_type and content_type not in allowed_types:
+                raise forms.ValidationError("Only JPG, PNG, or WEBP image files are allowed.")
+        return avatar

@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone as dt_timezone
+from datetime import datetime, timezone as dt_timezone
 from django import forms
 from django.db.models import Q
 from django.utils import timezone

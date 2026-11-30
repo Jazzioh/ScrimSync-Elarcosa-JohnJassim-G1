@@ -34,3 +34,26 @@ The ScrimSync vertical slice delivers hardened squad management and scrimmage sc
    git clone [https://github.com/Jazzioh/ScrimSync-Elarcosa-JohnJassim-G1.git](https://github.com/Jazzioh/ScrimSync-Elarcosa-JohnJassim-G1.git)
    cd ScrimSync-Elarcosa-JohnJassim-G1
    git checkout develop
+
+   ## Running the Tests
+
+1. Activate the virtual environment:
+   ```
+   venv\Scripts\activate
+   ```
+2. Make sure `.env` exists in the project root with `SECRET_KEY`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_HOST` set. The tests use an in-memory SQLite database, so no live Postgres connection is needed, but the settings still load these values.
+3. Run:
+   ```
+   python manage.py test
+   ```
+
+Expected result: 10 tests run, all passing.
+
+Test coverage for the scrims app:
+- Login required for scrim pages
+- Valid and invalid scrim creation (past dates, 2-hour conflicts)
+- Opponent validation when accepting a challenge
+- Blocked edit/delete of another manager's scrim (403)
+- Role-based access (players blocked from manager pages)
+- Invalid IDs return 404
+- Join-request rules and avatar upload validation

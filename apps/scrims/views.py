@@ -5,7 +5,12 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
 from django.views import View
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView
-from .forms import ScrimmageAcceptForm, ScrimmageForm, TeamForm, TeamJoinRequestForm
+from .forms import (
+    ScrimmageAcceptForm,
+    ScrimmageForm,
+    TeamForm,
+    TeamJoinRequestForm,
+)
 from .models import Scrimmage, Team, TeamJoinRequest
 
 MANAGER_ROLES = {"TEAM_MANAGER", "MANAGER"}
@@ -27,6 +32,27 @@ def _is_organizer(user):
 
 def _is_admin(user):
     return bool(getattr(user, "is_superuser", False) or _user_role(user) in ADMIN_ROLES)
+
+
+def _can_post_scrim(user):
+    return _is_manager(user) or _is_admin(user)
+
+
+def _can_accept_scrim(user, scrim):
+    if not _can_post_scrim(user):
+        return False
+    if scrim.host_team.manager == user and not _is_admin(user):
+        return False
+    return (scrim.status or "").upper() == Scrimmage.Status.OPEN
+
+
+def _can_manage_scrim(user, scrim):
+    return (
+        scrim.host_team.manager == user
+        or scrim.created_by == user
+        or _is_organizer(user)
+        or _is_admin(user)
+    )
 
 
 def _roster_m2m_name():
@@ -63,17 +89,16 @@ class TeamListView(LoginRequiredMixin, ListView):
             context["joined_games"] = set()
             context["joined_team_ids"] = set()
 
+        managed_teams = Team.objects.all() if _is_admin(user) else Team.objects.filter(manager=user)
+        context["managed_team_ids"] = set(managed_teams.values_list("id", flat=True))
+        context["can_create_team"] = _can_post_scrim(user)
+        context["can_join"] = not (_is_manager(user) or _is_organizer(user))
+
         if _is_manager(user) or _is_admin(user):
-            managed_teams = (
-                Team.objects.all() if _is_admin(user) else Team.objects.filter(manager=user)
-            )
             pending_qs = TeamJoinRequest.objects.filter(
                 team__in=managed_teams
             ).select_related("team", "player")
-            if "status" in [f.name for f in TeamJoinRequest._meta.fields]:
-                pending_qs = pending_qs.filter(status__iexact="PENDING")
-            if "created_at" in [f.name for f in TeamJoinRequest._meta.fields]:
-                pending_qs = pending_qs.order_by("-created_at")
+            pending_qs = pending_qs.filter(status=TeamJoinRequest.Status.PENDING).order_by("-created_at")
             context["pending_requests"] = pending_qs
         else:
             context["pending_requests"] = TeamJoinRequest.objects.none()
@@ -88,7 +113,7 @@ class TeamCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
     success_url = reverse_lazy("scrims:team_list")
 
     def test_func(self):
-        return _is_manager(self.request.user) or _is_admin(self.request.user)
+        return _can_post_scrim(self.request.user)
 
     def form_valid(self, form):
         with transaction.atomic():
@@ -155,18 +180,13 @@ class TeamJoinRequestCreateView(LoginRequiredMixin, View):
         if m2m_name and Team.objects.filter(
             **{m2m_name: request.user, "game_title": team.game_title}
         ).exists():
-            game_label = (
-                team.get_game_title_display()
-                if hasattr(team, "get_game_title_display")
-                else team.game_title
-            )
+            game_label = team.get_game_title_display()
             messages.warning(request, f"You are already on an active {game_label} roster.")
             return redirect("scrims:team_list")
 
-        existing_filter = {"team": team, "player": request.user}
-        if "status" in [f.name for f in TeamJoinRequest._meta.fields]:
-            existing_filter["status__iexact"] = "PENDING"
-        if TeamJoinRequest.objects.filter(**existing_filter).exists():
+        if TeamJoinRequest.objects.filter(
+            team=team, player=request.user, status=TeamJoinRequest.Status.PENDING
+        ).exists():
             messages.warning(request, "You already have a pending join request for this squad.")
             return redirect("scrims:team_list")
 
@@ -176,8 +196,7 @@ class TeamJoinRequestCreateView(LoginRequiredMixin, View):
                 join_req = form.save(commit=False)
                 join_req.team = team
                 join_req.player = request.user
-                if "status" in [f.name for f in TeamJoinRequest._meta.fields]:
-                    join_req.status = "PENDING"
+                join_req.status = TeamJoinRequest.Status.PENDING
                 join_req.save()
             messages.success(request, f"Join request sent to [{team.tag}] {team.name}.")
         else:
@@ -185,14 +204,15 @@ class TeamJoinRequestCreateView(LoginRequiredMixin, View):
         return redirect("scrims:team_list")
 
 
-class TeamJoinRequestActionView(LoginRequiredMixin, View):
+class TeamJoinRequestRespondView(LoginRequiredMixin, View):
     http_method_names = ["post"]
 
-    def post(self, request, pk, action):
+    def post(self, request, pk, action=None):
         join_req = get_object_or_404(
             TeamJoinRequest.objects.select_related("team", "player"), pk=pk
         )
         team = join_req.team
+        chosen_action = (action or request.POST.get("action") or "").strip().lower()
 
         if not (team.manager == request.user or _is_admin(request.user)):
             messages.error(
@@ -202,7 +222,7 @@ class TeamJoinRequestActionView(LoginRequiredMixin, View):
 
         m2m_name = _roster_m2m_name()
         with transaction.atomic():
-            if action.lower() == "accept":
+            if chosen_action in ("accept", "approve"):
                 if m2m_name and Team.objects.filter(
                     **{m2m_name: join_req.player, "game_title": team.game_title}
                 ).exclude(pk=team.pk).exists():
@@ -214,20 +234,21 @@ class TeamJoinRequestActionView(LoginRequiredMixin, View):
 
                 if m2m_name:
                     getattr(team, m2m_name).add(join_req.player)
-                if "status" in [f.name for f in TeamJoinRequest._meta.fields]:
-                    join_req.status = "ACCEPTED"
-                    join_req.save()
+                join_req.status = TeamJoinRequest.Status.ACCEPTED
+                join_req.save()
                 messages.success(
                     request, f"Added {join_req.player} to [{team.tag}] {team.name}."
                 )
-            elif action.lower() == "decline":
-                if "status" in [f.name for f in TeamJoinRequest._meta.fields]:
-                    join_req.status = "DECLINED"
-                    join_req.save()
+            elif chosen_action in ("decline", "reject"):
+                join_req.status = TeamJoinRequest.Status.REJECTED
+                join_req.save()
                 messages.info(request, f"Declined join request from {join_req.player}.")
             else:
                 messages.error(request, "Invalid join request action.")
         return redirect("scrims:team_list")
+
+
+TeamJoinRequestActionView = TeamJoinRequestRespondView
 
 
 class ScrimmageListView(LoginRequiredMixin, ListView):
@@ -237,18 +258,18 @@ class ScrimmageListView(LoginRequiredMixin, ListView):
 
     def get_queryset(self):
         return Scrimmage.objects.select_related(
-            "host_team", "opponent_team", "created_by"
+            "host_team", "opponent_team", "created_by", "host_team__manager"
         ).order_by("scheduled_at")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
-        context["can_manage_scrims"] = (
-            _is_manager(user) or _is_organizer(user) or _is_admin(user)
-        )
-        context["managed_team_ids"] = set(
-            Team.objects.filter(manager=user).values_list("id", flat=True)
-        )
+        scrims = list(context["scrimmages"])
+        for scrim in scrims:
+            scrim.can_accept = _can_accept_scrim(user, scrim)
+            scrim.can_manage = _can_manage_scrim(user, scrim)
+        context["scrimmages"] = scrims
+        context["can_post_scrim"] = _can_post_scrim(user)
         return context
 
 
@@ -259,7 +280,7 @@ class ScrimmageCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
     success_url = reverse_lazy("scrims:scrim_list")
 
     def test_func(self):
-        return _is_manager(self.request.user) or _is_admin(self.request.user)
+        return _can_post_scrim(self.request.user)
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -267,17 +288,15 @@ class ScrimmageCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
         return kwargs
 
     def form_valid(self, form):
-        if (
-            not _is_admin(self.request.user)
-            and form.cleaned_data["host_team"].manager != self.request.user
-        ):
+        # The 2-hour conflict check already ran in ScrimmageForm.clean().
+        host_team = form.cleaned_data["host_team"]
+        if not _is_admin(self.request.user) and host_team.manager != self.request.user:
             messages.error(self.request, "You can only host scrimmages for a squad you manage.")
             return redirect("scrims:scrim_list")
 
         with transaction.atomic():
             form.instance.created_by = self.request.user
-            if "status" in [f.name for f in Scrimmage._meta.fields] and not form.instance.status:
-                form.instance.status = "OPEN"
+            form.instance.status = Scrimmage.Status.OPEN
             response = super().form_valid(form)
         messages.success(self.request, "Open scrimmage challenge posted.")
         return response
@@ -290,14 +309,7 @@ class ScrimmageUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
     success_url = reverse_lazy("scrims:scrim_list")
 
     def test_func(self):
-        scrim = self.get_object()
-        user = self.request.user
-        return (
-            scrim.host_team.manager == user
-            or scrim.created_by == user
-            or _is_organizer(user)
-            or _is_admin(user)
-        )
+        return _can_manage_scrim(self.request.user, self.get_object())
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -318,16 +330,7 @@ class ScrimmageAcceptView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
     success_url = reverse_lazy("scrims:scrim_list")
 
     def test_func(self):
-        scrim = self.get_object()
-        user = self.request.user
-        if not (_is_manager(user) or _is_admin(user)):
-            return False
-        if scrim.host_team.manager == user and not _is_admin(user):
-            return False
-        if "status" in [f.name for f in Scrimmage._meta.fields]:
-            if (scrim.status or "").upper() != "OPEN":
-                return False
-        return True
+        return _can_accept_scrim(self.request.user, self.get_object())
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -338,8 +341,7 @@ class ScrimmageAcceptView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
     def form_valid(self, form):
         with transaction.atomic():
             scrim = form.save(commit=False)
-            if "status" in [f.name for f in Scrimmage._meta.fields]:
-                scrim.status = "CONFIRMED"
+            scrim.status = Scrimmage.Status.ACCEPTED
             scrim.save()
         messages.success(
             self.request,
@@ -354,14 +356,7 @@ class ScrimmageDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
     success_url = reverse_lazy("scrims:scrim_list")
 
     def test_func(self):
-        scrim = self.get_object()
-        user = self.request.user
-        return (
-            scrim.host_team.manager == user
-            or scrim.created_by == user
-            or _is_organizer(user)
-            or _is_admin(user)
-        )
+        return _can_manage_scrim(self.request.user, self.get_object())
 
     def form_valid(self, form):
         with transaction.atomic():

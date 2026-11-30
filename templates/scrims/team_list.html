@@ -7,7 +7,7 @@
         <h2 class="mb-0">Teams & Active Rosters</h2>
         <p class="text-muted mb-0">Manage competitive esports rosters, direct player assignments, and join requests.</p>
     </div>
-    {% if user.role == "TEAM_MANAGER" or user.role == "MANAGER" or user.role == "ADMIN" or user.is_superuser %}
+    {% if can_create_team %}
         <a href="{% url 'scrims:team_create' %}" class="btn btn-primary">+ Create Team</a>
     {% endif %}
 </div>
@@ -29,16 +29,16 @@
 
                     <h6 class="small fw-bold text-uppercase text-muted">Active Roster</h6>
                     <ul class="list-group list-group-flush mb-3">
-                        {% for member in team.active_roster %}
+                        {% for member in team.players.all %}
                             <li class="list-group-item px-0 py-1 small">{{ member.username }}</li>
                         {% empty %}
                             <li class="list-group-item px-0 py-1 small text-muted fst-italic">No active players assigned yet.</li>
                         {% endfor %}
                     </ul>
 
-                    {% if team.manager == user or user.role == "ADMIN" or user.is_superuser %}
+                    {% if team.pk in managed_team_ids %}
                         {% if team.join_requests.all %}
-                            <h6 class="small fw-bold text-uppercase text-muted">Pending Join Requests</h6>
+                            <h6 class="small fw-bold text-uppercase text-muted">Join Requests</h6>
                             <ul class="list-group list-group-flush mb-3">
                                 {% for req in team.join_requests.all %}
                                     {% if req.status == "PENDING" %}
@@ -49,8 +49,8 @@
                                         </div>
                                         <form method="post" action="{% url 'scrims:team_join_respond' req.pk %}" class="d-flex gap-1">
                                             {% csrf_token %}
-                                            <button type="submit" name="action" value="accept" class="btn btn-xs btn-success btn-sm">Accept</button>
-                                            <button type="submit" name="action" value="decline" class="btn btn-xs btn-outline-danger btn-sm">Decline</button>
+                                            <button type="submit" name="action" value="accept" class="btn btn-sm btn-success">Accept</button>
+                                            <button type="submit" name="action" value="decline" class="btn btn-sm btn-outline-danger">Decline</button>
                                         </form>
                                     </li>
                                     {% endif %}
@@ -62,8 +62,8 @@
                             <a href="{% url 'scrims:team_edit' team.pk %}" class="btn btn-sm btn-outline-primary">Edit Team</a>
                             <a href="{% url 'scrims:team_delete' team.pk %}" class="btn btn-sm btn-outline-danger">Delete</a>
                         </div>
-                    {% elif user.role == "PLAYER" or user.role == "COMPETITIVE_PLAYER" %}
-                        {% if team.id in joined_team_ids %}
+                    {% elif can_join %}
+                        {% if team.pk in joined_team_ids %}
                             <div class="mt-auto"><span class="badge bg-success">Active Squad Member</span></div>
                         {% elif team.game_title in joined_games %}
                             <div class="mt-auto"><span class="badge bg-secondary">Already in a {{ team.get_game_title_display }} Squad</span></div>
@@ -84,7 +84,3 @@
     <div class="alert alert-info">No teams registered yet.</div>
 {% endif %}
 {% endblock %}
-
-
-
-

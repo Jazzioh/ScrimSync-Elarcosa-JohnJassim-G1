@@ -1,19 +1,20 @@
 # ScrimSync-Elarcosa-JohnJassim-G1
+
 **ScrimSync** is a centralized esports team management and practice match (scrimmage) scheduling web platform built with Django and Supabase PostgreSQL. It streamlines squad roster coordination, player join requests, and conflict-free scrimmage matchmaking across Competitive Players, Team Managers, Tournament Organizers, and System Administrators.
 
 ---
 
 ## Core Feature: Team Roster Management & Scrimmage Matchmaking
 
-The Project Development 2 vertical slice delivers end-to-end squad management and scrimmage scheduling inside `apps/scrims/`:
+The ScrimSync vertical slice delivers hardened squad management and scrimmage scheduling inside `apps/scrims/`:
 
 * **Team Roster Management & Squad Join Requests:**
-  * **Team Managers** can create, edit, and delete esports squads (`Team`), assign active roster members, and review incoming squad join requests (`TeamJoinRequest`).
+  * **Team Managers** can create, edit, and delete esports squads (`Team`), assign active roster members, and approve/decline incoming squad join requests (`TeamJoinRequest`).
   * **Competitive Players** can browse registered squads, submit join requests with an optional role/rank note, and track their active squad memberships (enforcing one active squad per game title).
-* **Scrimmage Scheduling & Matchmaking:**
+* **Hardened Scrimmage Scheduling & Matchmaking:**
   * **Team Managers** can post open scrimmage challenges (`Scrimmage`) specifying their host squad, future date/time, server region, and match notes.
-  * **Validation & Business Rules:** Automatically prevents scheduling scrimmages in the past and enforces a **2-hour conflict detection window** per host squad to prevent double-bookings.
-  * **Match Acceptance & Management:** Challenging Team Managers can accept open challenges using an eligible squad registered under the same game title (preventing self-scrimmages), transitioning the match status to **Confirmed / Scheduled**. Hosting managers, Tournament Organizers, and System Admins can edit or cancel/delete scheduled scrimmages.
+  * **Validation & Business Rules:** Prevents scheduling scrimmages in the past and enforces a **2-hour conflict detection window** for both hosting and challenging squads.
+  * **Security & Data Integrity:** View-level `LoginRequiredMixin` and `UserPassesTestMixin` role/ownership checks, `POST`-only mutations with CSRF protection, atomic database transactions (`transaction.atomic()`), and custom `404` / `500` error pages.
 
 ---
 
@@ -22,7 +23,7 @@ The Project Development 2 vertical slice delivers end-to-end squad management an
 * **Backend:** Python 3.12, Django 6.x
 * **Database:** PostgreSQL (Supabase) / SQLite local fallback
 * **Frontend:** Django Templates, Bootstrap 5
-* **Documentation:** `docs/ScrimSync-Elarcosa-JohnJassim-G1-PD2.pdf`
+* **Documentation:** `docs/ScrimSync-Elarcosa-JohnJassim-G1-PD3.pdf`
 
 ---
 

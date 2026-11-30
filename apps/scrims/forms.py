@@ -1,4 +1,4 @@
-﻿from datetime import timedelta
+from datetime import datetime, timezone as dt_timezone
 from django import forms
 from django.db.models import Q
 from django.utils import timezone
@@ -11,7 +11,7 @@ class TeamForm(forms.ModelForm):
         fields = [
             f.name
             for f in Team._meta.fields
-            if f.name not in ("id", "created_at", "manager")
+            if f.editable and f.name not in ("id", "created_at", "updated_at", "manager")
         ]
 
     def __init__(self, *args, **kwargs):
@@ -52,16 +52,43 @@ class TeamJoinRequestForm(forms.ModelForm):
                 attrs={
                     "class": "form-control form-control-sm",
                     "placeholder": "Role / rank note (optional)",
-                    "maxlength": "255",
+                    "maxlength": "150",
                 }
             )
         }
 
     def clean_message(self):
         msg = (self.cleaned_data.get("message") or "").strip()
-        if len(msg) > 255:
-            raise forms.ValidationError("Join request note must not exceed 255 characters.")
+        if len(msg) > 150:
+            raise forms.ValidationError("Join request note must not exceed 150 characters.")
         return msg
+
+
+def _to_utc_timestamp(dt):
+    if isinstance(dt, str):
+        dt = datetime.fromisoformat(dt)
+    if timezone.is_naive(dt):
+        dt = timezone.make_aware(dt, timezone.get_current_timezone())
+    return dt.astimezone(dt_timezone.utc).timestamp()
+
+
+def _has_2hour_conflict(team, target_dt, exclude_pk=None):
+    if not team or not target_dt:
+        return False
+
+    target_ts = _to_utc_timestamp(target_dt)
+    qs = Scrimmage.objects.filter(Q(host_team=team) | Q(opponent_team=team))
+    if exclude_pk is not None:
+        qs = qs.exclude(pk=exclude_pk)
+    qs = qs.exclude(status=Scrimmage.Status.CANCELLED)
+
+    for existing in qs:
+        if existing.scheduled_at is None:
+            continue
+        existing_ts = _to_utc_timestamp(existing.scheduled_at)
+        if abs(existing_ts - target_ts) < 7200:
+            return True
+    return False
 
 
 class ScrimmageForm(forms.ModelForm):
@@ -70,7 +97,8 @@ class ScrimmageForm(forms.ModelForm):
         fields = [
             f.name
             for f in Scrimmage._meta.fields
-            if f.name not in ("id", "created_at", "created_by", "opponent_team", "status")
+            if f.editable
+            and f.name not in ("id", "created_at", "updated_at", "created_by", "opponent_team", "status")
         ]
         widgets = {
             "scheduled_at": forms.DateTimeInput(
@@ -123,22 +151,8 @@ class ScrimmageForm(forms.ModelForm):
         scheduled_at = cleaned_data.get("scheduled_at")
 
         if host_team and scheduled_at:
-            if timezone.is_naive(scheduled_at):
-                scheduled_at = timezone.make_aware(scheduled_at, timezone.get_current_timezone())
-            window_start = scheduled_at - timedelta(hours=2)
-            window_end = scheduled_at + timedelta(hours=2)
-
-            conflicts = Scrimmage.objects.filter(
-                Q(host_team=host_team) | Q(opponent_team=host_team),
-                scheduled_at__gte=window_start,
-                scheduled_at__lte=window_end,
-            )
-            if self.instance and self.instance.pk:
-                conflicts = conflicts.exclude(pk=self.instance.pk)
-            if "status" in [f.name for f in Scrimmage._meta.fields]:
-                conflicts = conflicts.exclude(status__iexact="CANCELLED")
-
-            if conflicts.exists():
+            exclude_pk = self.instance.pk if (self.instance and self.instance.pk) else None
+            if _has_2hour_conflict(host_team, scheduled_at, exclude_pk=exclude_pk):
                 raise forms.ValidationError(
                     f"{host_team.name} already has a scrimmage scheduled within 2 hours of this time."
                 )
@@ -185,20 +199,7 @@ class ScrimmageAcceptForm(forms.ModelForm):
                 raise forms.ValidationError(
                     "Opponent squad game title must match the host squad's game title."
                 )
-
-            # ISS-01 Resolution: Enforce 2-hour conflict window for the challenging opponent squad
-            window_start = scrim.scheduled_at - timedelta(hours=2)
-            window_end = scrim.scheduled_at + timedelta(hours=2)
-            conflict_exists = Scrimmage.objects.filter(
-                Q(host_team=opponent) | Q(opponent_team=opponent),
-                scheduled_at__gte=window_start,
-                scheduled_at__lte=window_end,
-            ).exclude(pk=scrim.pk)
-
-            if "status" in [f.name for f in Scrimmage._meta.fields]:
-                conflict_exists = conflict_exists.exclude(status__iexact="CANCELLED")
-
-            if conflict_exists.exists():
+            if _has_2hour_conflict(opponent, scrim.scheduled_at, exclude_pk=scrim.pk):
                 raise forms.ValidationError(
                     f"{opponent.name} already has another scrimmage scheduled within 2 hours of this match."
                 )

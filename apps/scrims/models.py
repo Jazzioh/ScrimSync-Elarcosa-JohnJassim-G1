@@ -19,7 +19,11 @@ class Team(models.Model):
         PROFESSIONAL = "PROFESSIONAL", "Professional"
 
     name = models.CharField(max_length=80, unique=True)
-    tag = models.CharField(max_length=10, unique=True, help_text="2-6 character team tag (e.g., CITU)")
+    tag = models.CharField(
+        max_length=10,
+        unique=True,
+        help_text="2-10 character team tag (e.g., CITU)",
+    )
     game_title = models.CharField(max_length=20, choices=GameTitle.choices, default=GameTitle.MLBB)
     skill_tier = models.CharField(max_length=20, choices=SkillTier.choices, default=SkillTier.OPEN)
     manager = models.ForeignKey(

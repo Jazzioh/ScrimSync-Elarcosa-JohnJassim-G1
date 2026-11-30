@@ -1,68 +1,124 @@
 from django import forms
-from django.contrib.auth import get_user_model
-from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+from django.contrib.auth.forms import UserChangeForm, UserCreationForm
+from django.core.exceptions import ValidationError
 
-User = get_user_model()
+from .models import User
+
+ALLOWED_AVATAR_EXTENSIONS = ("jpg", "jpeg", "png", "gif", "webp")
+MAX_AVATAR_SIZE = 2 * 1024 * 1024  # 2 MB
+
+
+def validate_avatar(file):
+    """Reject non-image uploads and oversized files (ISS-02)."""
+    if not file:
+        return file
+    name = file.name.lower()
+    extension = name.rsplit(".", 1)[-1] if "." in name else ""
+    if extension not in ALLOWED_AVATAR_EXTENSIONS:
+        raise ValidationError(
+            "Avatar must be a JPG, PNG, GIF, or WEBP image."
+        )
+    if file.size > MAX_AVATAR_SIZE:
+        raise ValidationError("Avatar must be 2 MB or smaller.")
+    return file
 
 
 class CustomUserCreationForm(UserCreationForm):
+    """Registration. Admins cannot be created through public sign-up."""
+
+    ROLE_CHOICES = [
+        (User.Role.PLAYER, User.Role.PLAYER.label),
+        (User.Role.TEAM_MANAGER, User.Role.TEAM_MANAGER.label),
+        (User.Role.ORGANIZER, User.Role.ORGANIZER.label),
+    ]
+
+    role = forms.ChoiceField(
+        choices=ROLE_CHOICES,
+        initial=User.Role.PLAYER,
+    )
+
+    class Meta(UserCreationForm.Meta):
+        model = User
+        fields = ("username", "email", "first_name", "last_name", "role")
+
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip().lower()
+        if User.objects.filter(email__iexact=email).exists():
+            raise ValidationError("An account with this email already exists.")
+        return email
+
+
+UserRegistrationForm = CustomUserCreationForm
+
+
+class UserProfileUpdateForm(forms.ModelForm):
+    """Profile edits for the logged-in user. Role and status are not editable here."""
+
     class Meta:
         model = User
-        fields = [
-            f.name
-            for f in User._meta.fields
-            if f.name
-            not in (
-                "id",
-                "password",
-                "last_login",
-                "is_superuser",
-                "is_staff",
-                "is_active",
-                "date_joined",
-            )
-        ]
+        fields = (
+            "first_name",
+            "last_name",
+            "email",
+            "in_game_name",
+            "discord_tag",
+            "contact_number",
+            "avatar",
+        )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            existing = field.widget.attrs.get("class", "")
-            css_cls = "form-select" if isinstance(field.widget, forms.Select) else "form-control"
-            field.widget.attrs["class"] = f"{existing} {css_cls}".strip()
+        for name, field in self.fields.items():
+            if name == "avatar":
+                field.widget.attrs["class"] = "form-control"
+            else:
+                field.widget.attrs["class"] = "form-control"
 
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip().lower()
+        qs = User.objects.filter(email__iexact=email)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise ValidationError("An account with this email already exists.")
+        return email
 
-class CustomLoginForm(AuthenticationForm):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            existing = field.widget.attrs.get("class", "")
-            field.widget.attrs["class"] = f"{existing} form-control".strip()
-
-
-class ProfileUpdateForm(forms.ModelForm):
-    class Meta:
-        model = User
-        fields = [
-            f.name
-            for f in ("username", "email", "ign", "discord_tag", "contact_number", "avatar")
-            if f in [field.name for field in User._meta.fields]
-        ]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            existing = field.widget.attrs.get("class", "")
-            field.widget.attrs["class"] = f"{existing} form-control".strip()
-
-    # ISS-02 Resolution: Server-side image type & size validation for avatar uploads
     def clean_avatar(self):
-        avatar = self.cleaned_data.get("avatar")
-        if avatar and hasattr(avatar, "size"):
-            max_bytes = 2 * 1024 * 1024  # 2 MB
-            if avatar.size > max_bytes:
-                raise forms.ValidationError("Avatar image must be 2 MB or smaller.")
-            allowed_types = ("image/jpeg", "image/png", "image/webp")
-            content_type = getattr(avatar, "content_type", "")
-            if content_type and content_type not in allowed_types:
-                raise forms.ValidationError("Only JPG, PNG, or WEBP image files are allowed.")
-        return avatar
+        return validate_avatar(self.cleaned_data.get("avatar"))
+
+
+class AdminUserManageForm(forms.ModelForm):
+    """Admin edit of any account. Includes role and active status."""
+
+    class Meta:
+        model = User
+        fields = (
+            "username",
+            "email",
+            "first_name",
+            "last_name",
+            "role",
+            "is_active",
+            "in_game_name",
+            "discord_tag",
+            "contact_number",
+        )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name, field in self.fields.items():
+            if isinstance(field.widget, forms.CheckboxInput):
+                field.widget.attrs["class"] = "form-check-input"
+            elif isinstance(field.widget, forms.Select):
+                field.widget.attrs["class"] = "form-select"
+            else:
+                field.widget.attrs["class"] = "form-control"
+
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip().lower()
+        qs = User.objects.filter(email__iexact=email)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise ValidationError("An account with this email already exists.")
+        return email

@@ -190,8 +190,9 @@ class ScrimSyncHardeningTests(TestCase):
         response = self.client.post(
             reverse("scrims:team_join_request", args=[self.team2.pk]),
             {"message": "Roamer main"},
+            follow=True,
         )
-        self.assertEqual(response.status_code, 302)
+        self.assertContains(response, "already on an active")
         self.assertEqual(TeamJoinRequest.objects.count(), 0)
 
         if "avatar" in [f.name for f in User._meta.fields]:

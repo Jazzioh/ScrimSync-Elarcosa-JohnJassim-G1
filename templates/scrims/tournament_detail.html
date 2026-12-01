@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}{{ tournament.name }} | ScrimSync{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+    <div>
+        <h2 class="mb-1">{{ tournament.name }}</h2>
+        <p class="text-muted mb-0">
+            <strong>Game:</strong> {{ tournament.get_game_title_display }} ·
+            <strong>Organizer:</strong> {{ tournament.organizer.username }} ·
+            <strong>Starts:</strong> {{ tournament.start_date|date:"M d, Y - h:i A" }} ·
+            <span class="badge bg-dark">{{ tournament.get_status_display }}</span>
+        </p>
+        {% if tournament.description %}
+            <p class="mt-2 mb-0">{{ tournament.description }}</p>
+        {% endif %}
+    </div>
+    <div class="d-flex gap-2">
+        {% if is_tournament_organizer %}
+            <a href="{% url 'scrims:tournament_delete' tournament.pk %}" class="btn btn-outline-danger">Delete Tournament</a>
+        {% endif %}
+        <a href="{% url 'scrims:tournament_list' %}" class="btn btn-outline-secondary">Back to Tournaments</a>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card shadow-sm mb-3">
+            <div class="card-body">
+                <h5 class="card-title mb-3">Participating Teams ({{ registered_teams.count }})</h5>
+                {% if registered_teams %}
+                    <ul class="list-group list-group-flush mb-3">
+                        {% for team in registered_teams %}
+                            <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                                <div>
+                                    <strong>[{{ team.tag }}] {{ team.name }}</strong>
+                                    <div class="small text-muted">Manager: {{ team.manager.username }}</div>
+                                </div>
+                                {% if is_tournament_organizer %}
+                                    <form method="post" action="{% url 'scrims:tournament_disqualify_team' tournament.pk team.pk %}">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Disqualify</button>
+                                    </form>
+                                {% endif %}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted small fst-italic">No teams registered yet.</p>
+                {% endif %}
+
+                {% if eligible_teams %}
+                    <form method="post" action="{% url 'scrims:tournament_register_team' tournament.pk %}" class="d-flex gap-2">
+                        {% csrf_token %}
+                        <select name="team_id" class="form-select form-select-sm" required>
+                            {% for t in eligible_teams %}
+                                <option value="{{ t.pk }}">[{{ t.tag }}] {{ t.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-success text-nowrap">Register Team</button>
+                    </form>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if is_tournament_organizer and match_form %}
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h5 class="card-title mb-3">Schedule Tournament Match</h5>
+                    <form method="post" action="{% url 'scrims:tournament_match_create' tournament.pk %}">
+                        {% csrf_token %}
+                        {% for field in match_form %}
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold mb-1">{{ field.label }}</label>
+                                {{ field }}
+                            </div>
+                        {% endfor %}
+                        <button type="submit" class="btn btn-primary btn-sm w-100 mt-2">+ Schedule Official Match</button>
+                    </form>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title mb-3">Official Tournament Matches</h5>
+                {% if matches %}
+                    {% for scrim in matches %}
+                        <div class="border rounded p-3 mb-3 bg-white">
+                            <div class="d-flex justify-content-between align-items-start mb-1">
+                                <strong>
+                                    [{{ scrim.host_team.tag }}] {{ scrim.host_team.name }}
+                                    <span class="text-muted fw-normal">vs</span>
+                                    {% if scrim.opponent_team %}[{{ scrim.opponent_team.tag }}] {{ scrim.opponent_team.name }}{% else %}TBD{% endif %}
+                                </strong>
+                                {% if scrim.status == "ACCEPTED" %}
+                                    <span class="badge bg-success">Confirmed</span>
+                                {% elif scrim.status == "COMPLETED" %}
+                                    <span class="badge bg-primary">Completed</span>
+                                {% else %}
+                                    <span class="badge bg-secondary">{{ scrim.get_status_display }}</span>
+                                {% endif %}
+                            </div>
+                            <div class="small text-muted mb-2">
+                                {{ scrim.get_match_format_display }} · {{ scrim.scheduled_at|date:"M d, Y - h:i A" }} · {{ scrim.server_region }}
+                            </div>
+                            {% if scrim.notes %}
+                                <p class="small mb-2">{{ scrim.notes }}</p>
+                            {% endif %}
+
+                            {% if is_tournament_organizer %}
+                                <div class="d-flex flex-column gap-2 mt-2">
+                                    {% if scrim.status == "ACCEPTED" %}
+                                        <form method="post" action="{% url 'scrims:scrim_status' scrim.pk %}" class="d-flex gap-2">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="status" value="COMPLETED">
+                                            <input type="text" name="result_summary" maxlength="120" class="form-control form-control-sm" placeholder="Official result (e.g., 2-1)">
+                                            <button type="submit" class="btn btn-sm btn-primary text-nowrap">Approve Completed</button>
+                                        </form>
+                                    {% endif %}
+                                    <div class="d-flex gap-2">
+                                        <a href="{% url 'scrims:scrim_edit' scrim.pk %}" class="btn btn-sm btn-outline-primary">Edit Match</a>
+                                        {% if scrim.status == "ACCEPTED" or scrim.status == "OPEN" %}
+                                            <form method="post" action="{% url 'scrims:scrim_status' scrim.pk %}" class="d-inline">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="status" value="CANCELLED">
+                                                <button type="submit" class="btn btn-sm btn-outline-warning">Cancel Match</button>
+                                            </form>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+                {% else %}
+                    <p class="text-muted small fst-italic mb-0">No matches scheduled in this tournament yet.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Delete Tournament | ScrimSync{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card border-danger shadow-sm">
+            <div class="card-body">
+                <h4 class="card-title text-danger mb-3">Delete Tournament</h4>
+                <p>
+                    Are you sure you want to permanently delete <strong>{{ object.name }}</strong>
+                    ({{ object.get_game_title_display }})?
+                </p>
+                <p class="small text-muted">
+                    This will also delete all <strong>{{ object.matches.count }}</strong> match(es) scheduled inside this tournament.
+                </p>
+                <form method="post" class="d-flex gap-2">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger">Yes, Delete Tournament</button>
+                    <a href="{% url 'scrims:tournament_detail' object.pk %}" class="btn btn-outline-secondary">Cancel</a>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

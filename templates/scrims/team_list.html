@@ -1,86 +1,53 @@
 ﻿{% extends "base.html" %}
-{% block title %}Teams & Active Rosters | ScrimSync{% endblock %}
+{% block title %}Tournaments | ScrimSync{% endblock %}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
-        <h2 class="mb-0">Teams & Active Rosters</h2>
-        <p class="text-muted mb-0">Manage competitive esports rosters, direct player assignments, and join requests.</p>
+        <h2 class="mb-0">Esports Tournaments</h2>
+        <p class="text-muted mb-0">Official tournaments hosted by Tournament Organizers. Teams register and compete in scheduled brackets.</p>
     </div>
-    {% if can_create_team %}
-        <a href="{% url 'scrims:team_create' %}" class="btn btn-primary">+ Create Team</a>
+    {% if can_create_tournament %}
+        <a href="{% url 'scrims:tournament_create' %}" class="btn btn-primary">+ Create Tournament</a>
     {% endif %}
 </div>
 
-{% if teams %}
+{% if tournaments %}
     <div class="row g-3">
-        {% for team in teams %}
+        {% for t in tournaments %}
         <div class="col-md-6">
             <div class="card h-100 shadow-sm">
                 <div class="card-body d-flex flex-column">
                     <div class="d-flex justify-content-between align-items-start mb-2">
-                        <h5 class="card-title mb-0">[{{ team.tag }}] {{ team.name }}</h5>
-                        <span class="badge bg-dark">{{ team.get_game_title_display }}</span>
+                        <h5 class="card-title mb-0">{{ t.name }}</h5>
+                        <span class="badge bg-dark">{{ t.get_game_title_display }}</span>
                     </div>
-                    <p class="small text-muted mb-2"><strong>Manager:</strong> {{ team.manager.username }}</p>
-                    {% if team.description %}
-                        <p class="small mb-3">{{ team.description }}</p>
-                    {% endif %}
-
-                    <h6 class="small fw-bold text-uppercase text-muted">Active Roster</h6>
-                    <ul class="list-group list-group-flush mb-3">
-                        {% for member in team.players.all %}
-                            <li class="list-group-item px-0 py-1 small">{{ member.username }}</li>
-                        {% empty %}
-                            <li class="list-group-item px-0 py-1 small text-muted fst-italic">No active players assigned yet.</li>
-                        {% endfor %}
-                    </ul>
-
-                    {% if team.pk in managed_team_ids %}
-                        {% if team.join_requests.all %}
-                            <h6 class="small fw-bold text-uppercase text-muted">Join Requests</h6>
-                            <ul class="list-group list-group-flush mb-3">
-                                {% for req in team.join_requests.all %}
-                                    {% if req.status == "PENDING" %}
-                                    <li class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center small">
-                                        <div>
-                                            <strong>{{ req.player.username }}</strong>
-                                            {% if req.message %}<span class="text-muted">— "{{ req.message }}"</span>{% endif %}
-                                        </div>
-                                        <form method="post" action="{% url 'scrims:team_join_respond' req.pk %}" class="d-flex gap-1">
-                                            {% csrf_token %}
-                                            <button type="submit" name="action" value="accept" class="btn btn-sm btn-success">Accept</button>
-                                            <button type="submit" name="action" value="decline" class="btn btn-sm btn-outline-danger">Decline</button>
-                                        </form>
-                                    </li>
-                                    {% endif %}
-                                {% endfor %}
-                            </ul>
+                    <p class="small text-muted mb-1">
+                        <strong>Organizer:</strong> {{ t.organizer.username }}
+                        {% if t.organizer == request.user %}
+                            <span class="badge bg-primary ms-1">Your Tournament</span>
                         {% endif %}
-
-                        <div class="mt-auto d-flex gap-2">
-                            <a href="{% url 'scrims:team_edit' team.pk %}" class="btn btn-sm btn-outline-primary">Edit Team</a>
-                            <a href="{% url 'scrims:team_delete' team.pk %}" class="btn btn-sm btn-outline-danger">Delete</a>
-                        </div>
-                    {% elif can_join %}
-                        {% if team.pk in joined_team_ids %}
-                            <div class="mt-auto"><span class="badge bg-success">Active Squad Member</span></div>
-                        {% elif team.game_title in joined_games %}
-                            <div class="mt-auto"><span class="badge bg-secondary">Already in a {{ team.get_game_title_display }} Squad</span></div>
-                        {% else %}
-                            <form method="post" action="{% url 'scrims:team_join_request' team.pk %}" class="mt-auto d-flex gap-2">
-                                {% csrf_token %}
-                                {{ join_form.message }}
-                                <button type="submit" class="btn btn-sm btn-primary text-nowrap">Request to Join</button>
-                            </form>
-                        {% endif %}
+                    </p>
+                    <p class="small text-muted mb-2">
+                        <strong>Start:</strong> {{ t.start_date|date:"M d, Y - h:i A" }} · <strong>Teams:</strong> {{ t.teams.count }} · <strong>Status:</strong> {{ t.get_status_display }}
+                    </p>
+                    {% if t.description %}
+                        <p class="small mb-3">{{ t.description }}</p>
                     {% endif %}
+                    <div class="mt-auto d-flex gap-2">
+                        <a href="{% url 'scrims:tournament_detail' t.pk %}" class="btn btn-sm btn-outline-primary">
+                            {% if t.organizer == request.user %}Manage Tournament & Matches{% else %}View Tournament & Register{% endif %}
+                        </a>
+                        {% if t.organizer == request.user %}
+                            <a href="{% url 'scrims:tournament_delete' t.pk %}" class="btn btn-sm btn-outline-danger">Delete</a>
+                        {% endif %}
+                    </div>
                 </div>
             </div>
         </div>
         {% endfor %}
     </div>
 {% else %}
-    <div class="alert alert-info">No teams registered yet.</div>
+    <div class="alert alert-info">No tournaments have been created yet.</div>
 {% endif %}
 {% endblock %}

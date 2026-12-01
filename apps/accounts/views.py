@@ -141,6 +141,24 @@ class OrganizerDashboardView(RoleRequiredMixin, TemplateView):
     allowed_roles = (User.Role.ORGANIZER,)
     template_name = "accounts/dashboards/organizer_dashboard.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        from apps.scrims.models import Scrimmage, Tournament
+
+        my_tournaments = Tournament.objects.filter(organizer=self.request.user).prefetch_related("teams")
+        my_matches = Scrimmage.objects.filter(tournament__organizer=self.request.user).select_related(
+            "tournament", "host_team", "opponent_team"
+        )
+
+        context["my_tournaments"] = my_tournaments
+        context["total_tournaments"] = my_tournaments.count()
+        context["active_matches_count"] = my_matches.filter(status=Scrimmage.Status.ACCEPTED).count()
+        context["completed_matches_count"] = my_matches.filter(status=Scrimmage.Status.COMPLETED).count()
+        context["active_matches"] = my_matches.filter(
+            status__in=[Scrimmage.Status.OPEN, Scrimmage.Status.ACCEPTED]
+        ).order_by("scheduled_at")[:8]
+        return context
+
 
 class ProfileDetailView(LoginRequiredMixin, DetailView):
     model = User

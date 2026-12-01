@@ -205,3 +205,15 @@ class ScrimmageAcceptForm(forms.ModelForm):
                 )
 
         return opponent
+
+
+class ScrimmageStatusForm(forms.Form):
+    ACTION_CHOICES = [
+        (Scrimmage.Status.COMPLETED, "Completed"),
+        (Scrimmage.Status.CANCELLED, "Cancelled"),
+    ]
+    status = forms.ChoiceField(choices=ACTION_CHOICES)
+    result_summary = forms.CharField(max_length=120, required=False)
+
+    def clean_result_summary(self):
+        return (self.cleaned_data.get("result_summary") or "").strip()

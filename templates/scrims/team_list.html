@@ -12,6 +12,26 @@
     {% endif %}
 </div>
 
+<form method="get" class="row g-2 mb-4">
+    <div class="col-md-6">
+        <input type="text" name="q" value="{{ search_query }}" class="form-control" placeholder="Search squad name, tag, or manager...">
+    </div>
+    <div class="col-md-4">
+        <select name="game" class="form-select">
+            <option value="">All Games</option>
+            {% for code, label in game_choices %}
+                <option value="{{ code }}" {% if selected_game == code %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="col-md-2 d-flex gap-2">
+        <button type="submit" class="btn btn-outline-primary w-100">Filter</button>
+        {% if search_query or selected_game %}
+            <a href="{% url 'scrims:team_list' %}" class="btn btn-outline-secondary">Reset</a>
+        {% endif %}
+    </div>
+</form>
+
 {% if teams %}
     <div class="row g-3">
         {% for team in teams %}
@@ -20,7 +40,10 @@
                 <div class="card-body d-flex flex-column">
                     <div class="d-flex justify-content-between align-items-start mb-2">
                         <h5 class="card-title mb-0">[{{ team.tag }}] {{ team.name }}</h5>
-                        <span class="badge bg-dark">{{ team.get_game_title_display }}</span>
+                        <div class="d-flex gap-1">
+                            <span class="badge bg-dark">{{ team.get_game_title_display }}</span>
+                            <span class="badge bg-secondary">{{ team.get_skill_tier_display }}</span>
+                        </div>
                     </div>
                     <p class="small text-muted mb-2"><strong>Manager:</strong> {{ team.manager.username }}</p>
                     {% if team.description %}
@@ -30,7 +53,20 @@
                     <h6 class="small fw-bold text-uppercase text-muted">Active Roster</h6>
                     <ul class="list-group list-group-flush mb-3">
                         {% for member in team.players.all %}
-                            <li class="list-group-item px-0 py-1 small">{{ member.username }}</li>
+                            <li class="list-group-item px-0 py-1 small d-flex justify-content-between align-items-center">
+                                <span>{{ member.username }}</span>
+                                {% if team.pk in managed_team_ids %}
+                                    <form method="post" action="{% url 'scrims:team_member_remove' team.pk member.pk %}">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">Remove</button>
+                                    </form>
+                                {% elif member == request.user %}
+                                    <form method="post" action="{% url 'scrims:team_member_remove' team.pk member.pk %}">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary py-0 px-2">Leave Squad</button>
+                                    </form>
+                                {% endif %}
+                            </li>
                         {% empty %}
                             <li class="list-group-item px-0 py-1 small text-muted fst-italic">No active players assigned yet.</li>
                         {% endfor %}
@@ -81,6 +117,6 @@
         {% endfor %}
     </div>
 {% else %}
-    <div class="alert alert-info">No teams registered yet.</div>
+    <div class="alert alert-info">No teams match your filter.</div>
 {% endif %}
 {% endblock %}

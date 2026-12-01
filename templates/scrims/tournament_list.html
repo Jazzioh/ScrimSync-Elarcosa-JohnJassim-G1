@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Tournaments | ScrimSync{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="mb-0">Esports Tournaments</h2>
+        <p class="text-muted mb-0">Official tournaments hosted by Tournament Organizers. Teams register and compete in scheduled brackets.</p>
+    </div>
+    {% if can_create_tournament %}
+        <a href="{% url 'scrims:tournament_create' %}" class="btn btn-primary">+ Create Tournament</a>
+    {% endif %}
+</div>
+
+{% if tournaments %}
+    <div class="row g-3">
+        {% for t in tournaments %}
+        <div class="col-md-6">
+            <div class="card h-100 shadow-sm">
+                <div class="card-body d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                        <h5 class="card-title mb-0">{{ t.name }}</h5>
+                        <span class="badge bg-dark">{{ t.get_game_title_display }}</span>
+                    </div>
+                    <p class="small text-muted mb-1">
+                        <strong>Organizer:</strong> {{ t.organizer.username }}
+                        {% if t.organizer == request.user %}
+                            <span class="badge bg-primary ms-1">Your Tournament</span>
+                        {% endif %}
+                    </p>
+                    <p class="small text-muted mb-2">
+                        <strong>Start:</strong> {{ t.start_date|date:"M d, Y - h:i A" }} · <strong>Teams:</strong> {{ t.teams.count }} · <strong>Status:</strong> {{ t.get_status_display }}
+                    </p>
+                    {% if t.description %}
+                        <p class="small mb-3">{{ t.description }}</p>
+                    {% endif %}
+                    <div class="mt-auto">
+                        <a href="{% url 'scrims:tournament_detail' t.pk %}" class="btn btn-sm btn-outline-primary">
+                            {% if t.organizer == request.user %}Manage Tournament & Matches{% else %}View Tournament & Register{% endif %}
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+{% else %}
+    <div class="alert alert-info">No tournaments have been created yet.</div>
+{% endif %}
+{% endblock %}

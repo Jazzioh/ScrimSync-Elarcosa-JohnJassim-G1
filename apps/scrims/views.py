@@ -1,6 +1,8 @@
 ﻿from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
 from django.views import View
@@ -8,10 +10,14 @@ from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 from .forms import (
     ScrimmageAcceptForm,
     ScrimmageForm,
+    ScrimmageStatusForm,
     TeamForm,
     TeamJoinRequestForm,
+    _has_2hour_conflict,
 )
 from .models import Scrimmage, Team, TeamJoinRequest
+
+User = get_user_model()
 
 MANAGER_ROLES = {"TEAM_MANAGER", "MANAGER"}
 ORGANIZER_ROLES = {"TOURNAMENT_ORGANIZER", "ORGANIZER"}
@@ -49,6 +55,7 @@ def _can_accept_scrim(user, scrim):
 def _can_manage_scrim(user, scrim):
     return (
         scrim.host_team.manager == user
+        or (scrim.opponent_team and scrim.opponent_team.manager == user)
         or scrim.created_by == user
         or _is_organizer(user)
         or _is_admin(user)
@@ -73,6 +80,18 @@ class TeamListView(LoginRequiredMixin, ListView):
         m2m_name = _roster_m2m_name()
         if m2m_name:
             qs = qs.prefetch_related(m2m_name)
+
+        game_filter = (self.request.GET.get("game") or "").strip().upper()
+        query = (self.request.GET.get("q") or "").strip()
+
+        if game_filter and game_filter in Team.GameTitle.values:
+            qs = qs.filter(game_title=game_filter)
+        if query:
+            qs = qs.filter(
+                Q(name__icontains=query)
+                | Q(tag__icontains=query)
+                | Q(manager__username__icontains=query)
+            )
         return qs.order_by("name")
 
     def get_context_data(self, **kwargs):
@@ -93,6 +112,9 @@ class TeamListView(LoginRequiredMixin, ListView):
         context["managed_team_ids"] = set(managed_teams.values_list("id", flat=True))
         context["can_create_team"] = _can_post_scrim(user)
         context["can_join"] = not (_is_manager(user) or _is_organizer(user))
+        context["game_choices"] = Team.GameTitle.choices
+        context["selected_game"] = (self.request.GET.get("game") or "").strip().upper()
+        context["search_query"] = (self.request.GET.get("q") or "").strip()
 
         if _is_manager(user) or _is_admin(user):
             pending_qs = TeamJoinRequest.objects.filter(
@@ -158,6 +180,36 @@ class TeamDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
             response = super().form_valid(form)
         messages.success(self.request, "Squad deleted successfully.")
         return response
+
+
+class TeamMemberRemoveView(LoginRequiredMixin, View):
+    """Allows a squad manager/admin to remove a player, or a player to leave their squad."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk, user_id):
+        team = get_object_or_404(Team, pk=pk)
+        member = get_object_or_404(User, pk=user_id)
+
+        is_team_owner = team.manager == request.user or _is_admin(request.user)
+        is_self_leave = member == request.user
+
+        if not (is_team_owner or is_self_leave):
+            messages.error(request, "You are not authorized to modify this squad's roster.")
+            return redirect("scrims:team_list")
+
+        m2m_name = _roster_m2m_name()
+        if m2m_name and getattr(team, m2m_name).filter(pk=member.pk).exists():
+            with transaction.atomic():
+                getattr(team, m2m_name).remove(member)
+            if is_self_leave and not is_team_owner:
+                messages.info(request, f"You left [{team.tag}] {team.name}.")
+            else:
+                messages.info(request, f"Removed {member.username} from [{team.tag}] {team.name}.")
+        else:
+            messages.warning(request, "Player is not currently on that squad roster.")
+
+        return redirect("scrims:team_list")
 
 
 class TeamJoinRequestCreateView(LoginRequiredMixin, View):
@@ -257,9 +309,26 @@ class ScrimmageListView(LoginRequiredMixin, ListView):
     context_object_name = "scrimmages"
 
     def get_queryset(self):
-        return Scrimmage.objects.select_related(
-            "host_team", "opponent_team", "created_by", "host_team__manager"
-        ).order_by("scheduled_at")
+        qs = Scrimmage.objects.select_related(
+            "host_team", "opponent_team", "created_by", "host_team__manager", "opponent_team__manager"
+        )
+        game_filter = (self.request.GET.get("game") or "").strip().upper()
+        status_filter = (self.request.GET.get("status") or "").strip().upper()
+        query = (self.request.GET.get("q") or "").strip()
+
+        if game_filter and game_filter in Team.GameTitle.values:
+            qs = qs.filter(host_team__game_title=game_filter)
+        if status_filter and status_filter in Scrimmage.Status.values:
+            qs = qs.filter(status=status_filter)
+        if query:
+            qs = qs.filter(
+                Q(host_team__name__icontains=query)
+                | Q(host_team__tag__icontains=query)
+                | Q(opponent_team__name__icontains=query)
+                | Q(opponent_team__tag__icontains=query)
+                | Q(server_region__icontains=query)
+            )
+        return qs.order_by("scheduled_at")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -268,8 +337,18 @@ class ScrimmageListView(LoginRequiredMixin, ListView):
         for scrim in scrims:
             scrim.can_accept = _can_accept_scrim(user, scrim)
             scrim.can_manage = _can_manage_scrim(user, scrim)
+            scrim.can_complete = scrim.can_manage and scrim.status == Scrimmage.Status.ACCEPTED
+            scrim.can_cancel = scrim.can_manage and scrim.status in (
+                Scrimmage.Status.OPEN,
+                Scrimmage.Status.ACCEPTED,
+            )
         context["scrimmages"] = scrims
         context["can_post_scrim"] = _can_post_scrim(user)
+        context["game_choices"] = Team.GameTitle.choices
+        context["status_choices"] = Scrimmage.Status.choices
+        context["selected_game"] = (self.request.GET.get("game") or "").strip().upper()
+        context["selected_status"] = (self.request.GET.get("status") or "").strip().upper()
+        context["search_query"] = (self.request.GET.get("q") or "").strip()
         return context
 
 
@@ -288,8 +367,15 @@ class ScrimmageCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
         return kwargs
 
     def form_valid(self, form):
-        # The 2-hour conflict check already ran in ScrimmageForm.clean().
         host_team = form.cleaned_data["host_team"]
+        scheduled_at = form.cleaned_data["scheduled_at"]
+        if _has_2hour_conflict(host_team, scheduled_at):
+            form.add_error(
+                None,
+                f"{host_team.name} already has a scrimmage scheduled within 2 hours of this time.",
+            )
+            return self.form_invalid(form)
+
         if not _is_admin(self.request.user) and host_team.manager != self.request.user:
             messages.error(self.request, "You can only host scrimmages for a squad you manage.")
             return redirect("scrims:scrim_list")
@@ -309,7 +395,13 @@ class ScrimmageUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
     success_url = reverse_lazy("scrims:scrim_list")
 
     def test_func(self):
-        return _can_manage_scrim(self.request.user, self.get_object())
+        scrim = self.get_object()
+        return (
+            scrim.host_team.manager == self.request.user
+            or scrim.created_by == self.request.user
+            or _is_organizer(self.request.user)
+            or _is_admin(self.request.user)
+        )
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -340,14 +432,65 @@ class ScrimmageAcceptView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
 
     def form_valid(self, form):
         with transaction.atomic():
-            scrim = form.save(commit=False)
-            scrim.status = Scrimmage.Status.ACCEPTED
-            scrim.save()
+            locked_scrim = Scrimmage.objects.select_for_update().get(pk=self.object.pk)
+            if (locked_scrim.status or "").upper() != Scrimmage.Status.OPEN:
+                messages.warning(self.request, "This challenge has already been accepted or closed.")
+                return redirect(self.success_url)
+
+            opponent = form.cleaned_data["opponent_team"]
+            if _has_2hour_conflict(opponent, locked_scrim.scheduled_at, exclude_pk=locked_scrim.pk):
+                form.add_error(
+                    "opponent_team",
+                    f"{opponent.name} already has another scrimmage scheduled within 2 hours of this match.",
+                )
+                return self.form_invalid(form)
+
+            locked_scrim.opponent_team = opponent
+            locked_scrim.status = Scrimmage.Status.ACCEPTED
+            locked_scrim.save(update_fields=["opponent_team", "status", "updated_at"])
+
         messages.success(
             self.request,
-            f"Challenge accepted by [{scrim.opponent_team.tag}] {scrim.opponent_team.name}. Match confirmed.",
+            f"Challenge accepted by [{opponent.tag}] {opponent.name}. Match confirmed.",
         )
         return redirect(self.success_url)
+
+
+class ScrimmageStatusUpdateView(LoginRequiredMixin, View):
+    """Marks an active scrimmage as COMPLETED (with optional result summary) or CANCELLED."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        scrim = get_object_or_404(
+            Scrimmage.objects.select_related("host_team", "opponent_team"), pk=pk
+        )
+        if not _can_manage_scrim(request.user, scrim):
+            messages.error(request, "You are not authorized to update this match's status.")
+            return redirect("scrims:scrim_list")
+
+        form = ScrimmageStatusForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, "Invalid match status update.")
+            return redirect("scrims:scrim_list")
+
+        new_status = form.cleaned_data["status"]
+        result_summary = form.cleaned_data["result_summary"]
+
+        if new_status == Scrimmage.Status.COMPLETED and scrim.status != Scrimmage.Status.ACCEPTED:
+            messages.warning(request, "Only confirmed/accepted matches can be marked as completed.")
+            return redirect("scrims:scrim_list")
+
+        with transaction.atomic():
+            scrim.status = new_status
+            if result_summary:
+                prefix = f"[Result: {result_summary}]"
+                scrim.notes = f"{prefix} {scrim.notes}".strip() if scrim.notes else prefix
+            scrim.save(update_fields=["status", "notes", "updated_at"])
+
+        label = "completed" if new_status == Scrimmage.Status.COMPLETED else "cancelled"
+        messages.success(request, f"Scrimmage marked as {label}.")
+        return redirect("scrims:scrim_list")
 
 
 class ScrimmageDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
@@ -356,7 +499,13 @@ class ScrimmageDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
     success_url = reverse_lazy("scrims:scrim_list")
 
     def test_func(self):
-        return _can_manage_scrim(self.request.user, self.get_object())
+        scrim = self.get_object()
+        return (
+            scrim.host_team.manager == self.request.user
+            or scrim.created_by == self.request.user
+            or _is_organizer(self.request.user)
+            or _is_admin(self.request.user)
+        )
 
     def form_valid(self, form):
         with transaction.atomic():

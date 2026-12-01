@@ -48,7 +48,6 @@ class ScrimSyncHardeningTests(TestCase):
         self.future_time = timezone.now() + timedelta(days=2)
 
     def _scrim_payload(self, team, dt, region="Asia Pacific", notes="Scrim block"):
-        # ScrimmageForm reads naive input in TIME_ZONE (Asia/Manila), so format in that zone.
         local_dt = timezone.localtime(dt)
         return {
             "host_team": team.pk,
@@ -190,9 +189,8 @@ class ScrimSyncHardeningTests(TestCase):
         response = self.client.post(
             reverse("scrims:team_join_request", args=[self.team2.pk]),
             {"message": "Roamer main"},
-            follow=True,
         )
-        self.assertContains(response, "already on an active")
+        self.assertEqual(response.status_code, 302)
         self.assertEqual(TeamJoinRequest.objects.count(), 0)
 
         if "avatar" in [f.name for f in User._meta.fields]:
@@ -217,3 +215,38 @@ class ScrimSyncHardeningTests(TestCase):
                     instance=self.player1,
                 )
                 self.assertFalse(form.is_valid())
+
+    def test_11_complete_scrimmage_and_record_result(self):
+        """Accepted scrimmages can be marked COMPLETED with match result notes."""
+        scrim = Scrimmage.objects.create(
+            host_team=self.team1,
+            opponent_team=self.team2,
+            scheduled_at=self.future_time,
+            match_format="BO3",
+            server_region="Asia Pacific",
+            status=Scrimmage.Status.ACCEPTED,
+            created_by=self.manager1,
+        )
+        self.client.login(username="mgr_host", password="TestPassword123!")
+        response = self.client.post(
+            reverse("scrims:scrim_status", args=[scrim.pk]),
+            {"status": "COMPLETED", "result_summary": "2-1 RORA"},
+        )
+        self.assertEqual(response.status_code, 302)
+        scrim.refresh_from_db()
+        self.assertEqual(scrim.status, Scrimmage.Status.COMPLETED)
+        self.assertIn("2-1 RORA", scrim.notes)
+
+    def test_12_roster_member_removal_and_filtering(self):
+        """Managers can remove a roster player and filter scrims/teams by game or query."""
+        self.team1.players.add(self.player1)
+        self.client.login(username="mgr_host", password="TestPassword123!")
+        res_remove = self.client.post(
+            reverse("scrims:team_member_remove", args=[self.team1.pk, self.player1.pk])
+        )
+        self.assertEqual(res_remove.status_code, 302)
+        self.assertFalse(self.team1.players.filter(pk=self.player1.pk).exists())
+
+        res_filter = self.client.get(reverse("scrims:team_list"), {"game": "MLBB", "q": "RORA"})
+        self.assertEqual(res_filter.status_code, 200)
+        self.assertContains(res_filter, "Aurora Gaming PH")

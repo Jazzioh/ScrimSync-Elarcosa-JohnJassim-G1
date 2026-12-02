@@ -1,53 +1,105 @@
 ﻿{% extends "base.html" %}
-{% block title %}Tournaments | ScrimSync{% endblock %}
+{% block title %}Squads | ScrimSync{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="ewc-page-header">
     <div>
-        <h2 class="mb-0">Esports Tournaments</h2>
-        <p class="text-muted mb-0">Official tournaments hosted by Tournament Organizers. Teams register and compete in scheduled brackets.</p>
+        <span class="ewc-kicker"><span class="ewc-live-dot"></span> Roster Directory</span>
+        <h2 class="mb-0">Competitive Squads</h2>
+        <p class="text-muted mb-0">Browse registered esports teams, inspect active lineups, or apply to join a roster.</p>
     </div>
-    {% if can_create_tournament %}
-        <a href="{% url 'scrims:tournament_create' %}" class="btn btn-primary">+ Create Tournament</a>
+    {% if can_create_team %}
+        <a href="{% url 'scrims:team_create' %}" class="ewc-btn ewc-btn-primary">+ Create Squad</a>
     {% endif %}
 </div>
 
-{% if tournaments %}
-    <div class="row g-3">
-        {% for t in tournaments %}
-        <div class="col-md-6">
-            <div class="card h-100 shadow-sm">
-                <div class="card-body d-flex flex-column">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                        <h5 class="card-title mb-0">{{ t.name }}</h5>
-                        <span class="badge bg-dark">{{ t.get_game_title_display }}</span>
+<form method="get" class="ewc-filter-bar" style="grid-template-columns: 2fr 1fr auto;">
+    <input type="search" name="q" value="{{ search_query }}" data-ewc-live-search placeholder="Search squad name, tag, or manager...">
+    <select name="game">
+        <option value="">All Game Titles</option>
+        {% for val, label in game_choices %}
+            <option value="{{ val }}" {% if selected_game == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="ewc-btn ewc-btn-dark">Filter</button>
+</form>
+
+{% if pending_requests %}
+    <div class="ewc-card ewc-card-accent mb-4">
+        <span class="ewc-kicker">Manager Inbox</span>
+        <h5 class="mb-2">Pending Roster Join Requests ({{ pending_requests.count }})</h5>
+        <ul class="ewc-list">
+            {% for req in pending_requests %}
+                <li class="ewc-list-item">
+                    <div>
+                        <strong>{{ req.player.username }}</strong> requested to join <strong>[{{ req.team.tag }}] {{ req.team.name }}</strong>
+                        {% if req.message %}<div class="small text-muted">"{{ req.message }}"</div>{% endif %}
                     </div>
-                    <p class="small text-muted mb-1">
-                        <strong>Organizer:</strong> {{ t.organizer.username }}
-                        {% if t.organizer == request.user %}
-                            <span class="badge bg-primary ms-1">Your Tournament</span>
-                        {% endif %}
-                    </p>
-                    <p class="small text-muted mb-2">
-                        <strong>Start:</strong> {{ t.start_date|date:"M d, Y - h:i A" }} · <strong>Teams:</strong> {{ t.teams.count }} · <strong>Status:</strong> {{ t.get_status_display }}
-                    </p>
-                    {% if t.description %}
-                        <p class="small mb-3">{{ t.description }}</p>
+                    <form method="post" action="{% url 'scrims:team_join_respond' req.pk %}" class="d-flex gap-2">
+                        {% csrf_token %}
+                        <button type="submit" name="action" value="accept" class="ewc-btn ewc-btn-success ewc-btn-sm">Accept</button>
+                        <button type="submit" name="action" value="decline" class="ewc-btn ewc-btn-danger ewc-btn-sm">Decline</button>
+                    </form>
+                </li>
+            {% endfor %}
+        </ul>
+    </div>
+{% endif %}
+
+{% if teams %}
+    <div class="ewc-grid ewc-grid-2">
+        {% for team in teams %}
+            <div class="ewc-card" data-ewc-filter-item>
+                <div class="ewc-card-header">
+                    <div>
+                        <span class="ewc-kicker">{{ team.get_game_title_display }}</span>
+                        <h5 class="mb-0">[{{ team.tag }}] {{ team.name }}</h5>
+                    </div>
+                    <span class="ewc-badge ewc-badge-gold">{{ team.get_skill_tier_display }}</span>
+                </div>
+
+                <p class="small text-muted mb-2">
+                    <strong>Manager:</strong> {{ team.manager.username }} · <strong>Roster:</strong> {{ team.players.count }} player(s)
+                </p>
+
+                {% if team.description %}
+                    <p class="small mb-2">{{ team.description }}</p>
+                {% endif %}
+
+                {% if team.players.all %}
+                    <div class="d-flex flex-wrap gap-1 mb-3">
+                        {% for member in team.players.all %}
+                            <span class="ewc-badge">
+                                {{ member.username }}
+                                {% if team.pk in managed_team_ids or member == request.user %}
+                                    <form method="post" action="{% url 'scrims:team_member_remove' team.pk member.pk %}" style="display:inline; margin-left:0.35rem;">
+                                        {% csrf_token %}
+                                        <button type="submit" style="background:none;border:none;color:#f87171;cursor:pointer;padding:0;font-weight:700;" title="Remove">&times;</button>
+                                    </form>
+                                {% endif %}
+                            </span>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                <div class="mt-auto d-flex flex-wrap gap-2 align-center">
+                    {% if team.pk in managed_team_ids %}
+                        <a href="{% url 'scrims:team_edit' team.pk %}" class="ewc-btn ewc-btn-outline ewc-btn-sm">Edit</a>
+                        <a href="{% url 'scrims:team_delete' team.pk %}" class="ewc-btn ewc-btn-danger ewc-btn-sm">Delete</a>
+                    {% elif can_join and team.pk not in joined_team_ids and team.game_title not in joined_games %}
+                        <form method="post" action="{% url 'scrims:team_join_request' team.pk %}" class="d-flex gap-1 w-100">
+                            {% csrf_token %}
+                            {{ join_form.message }}
+                            <button type="submit" class="ewc-btn ewc-btn-primary ewc-btn-sm">Request Join</button>
+                        </form>
+                    {% elif team.pk in joined_team_ids %}
+                        <span class="ewc-badge ewc-badge-success">Active Member</span>
                     {% endif %}
-                    <div class="mt-auto d-flex gap-2">
-                        <a href="{% url 'scrims:tournament_detail' t.pk %}" class="btn btn-sm btn-outline-primary">
-                            {% if t.organizer == request.user %}Manage Tournament & Matches{% else %}View Tournament & Register{% endif %}
-                        </a>
-                        {% if t.organizer == request.user %}
-                            <a href="{% url 'scrims:tournament_delete' t.pk %}" class="btn btn-sm btn-outline-danger">Delete</a>
-                        {% endif %}
-                    </div>
                 </div>
             </div>
-        </div>
         {% endfor %}
     </div>
 {% else %}
-    <div class="alert alert-info">No tournaments have been created yet.</div>
+    <div class="ewc-alert ewc-alert-info">No squads match your filter criteria.</div>
 {% endif %}
 {% endblock %}

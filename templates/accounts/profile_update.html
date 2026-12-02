@@ -1,30 +1,31 @@
-{% extends "base.html" %}
-{% block title %}Update Profile | ScrimSync{% endblock %}
+﻿{% extends "base.html" %}
+{% block title %}Edit Profile | ScrimSync{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-6">
-        <div class="card shadow-sm">
-            <div class="card-body p-4">
-                <h3 class="card-title mb-3">Update Profile Details</h3>
-                <form method="post" enctype="multipart/form-data">
-                    {% csrf_token %}
-                    {% for field in form %}
-                        <div class="mb-3">
-                            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-                            {{ field }}
-                            {% if field.errors %}
-                                <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
-                            {% endif %}
-                        </div>
-                    {% endfor %}
-                    <div class="d-flex gap-2">
-                        <button type="submit" class="btn btn-primary">Save Changes</button>
-                        <a href="{% url 'accounts:profile_detail' %}" class="btn btn-outline-secondary">Cancel</a>
-                    </div>
-                </form>
+<div class="ewc-auth-wrap" style="max-width: 560px;">
+    <div class="ewc-card ewc-card-accent">
+        <span class="ewc-kicker"><span class="ewc-live-dot"></span> Account Profile</span>
+        <h2 class="mb-3">Update Operator Profile</h2>
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+                <div class="ewc-alert ewc-alert-danger">{{ form.non_field_errors|striptags }}</div>
+            {% endif %}
+            {% for field in form %}
+                <div class="ewc-form-group">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}
+                        <div class="text-danger small mt-2">{{ field.errors|striptags }}</div>
+                    {% endif %}
+                </div>
+            {% endfor %}
+            <div class="d-flex gap-2 mt-3">
+                <button type="submit" class="ewc-btn ewc-btn-primary">Save Changes</button>
+                <a href="{% url 'accounts:profile_detail' %}" class="ewc-btn ewc-btn-outline">Cancel</a>
             </div>
-        </div>
+        </form>
     </div>
 </div>
 {% endblock %}
+

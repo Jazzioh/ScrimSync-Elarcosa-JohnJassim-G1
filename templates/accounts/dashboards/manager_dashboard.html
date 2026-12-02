@@ -2,62 +2,65 @@
 {% block title %}Team Manager Dashboard | ScrimSync{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="ewc-page-header">
     <div>
+        <span class="ewc-kicker"><span class="ewc-live-dot"></span> Squad Operations</span>
         <h2 class="mb-0">Team Manager Dashboard</h2>
-        <p class="text-muted mb-0">Manage your roster, review player join requests, and queue for scrims.</p>
+        <p class="text-muted mb-0">Create rosters, schedule scrimmage blocks, and respond to tournament invitations.</p>
     </div>
-    <div class="d-flex gap-2">
-        <a href="{% url 'scrims:team_create' %}" class="btn btn-primary">+ Create Team</a>
-        <a href="{% url 'scrims:scrim_create' %}" class="btn btn-success">+ Post Scrim Challenge</a>
-        <a href="{% url 'accounts:profile_detail' %}" class="btn btn-outline-dark">Manager Profile</a>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{% url 'scrims:team_list' %}" class="ewc-btn ewc-btn-primary">Manage Teams</a>
+        <a href="{% url 'scrims:scrim_list' %}" class="ewc-btn ewc-btn-outline">Scrim Board</a>
+        <a href="{% url 'scrims:tournament_list' %}" class="ewc-btn ewc-btn-dark">Tournaments</a>
     </div>
 </div>
 
-<div class="row g-3">
-    <div class="col-md-4">
-        <div class="card h-100 shadow-sm">
-            <div class="card-body d-flex flex-column">
-                <h5 class="card-title">Team Roster & Join Requests</h5>
-                <p class="card-text text-muted small">Create your team profile, assign active competitive players, and approve incoming squad requests.</p>
-                {% if user.managed_teams.all %}
-                    <ul class="list-group list-group-flush mb-3">
-                        {% for team in user.managed_teams.all %}
-                        <li class="list-group-item px-0 py-1 d-flex justify-content-between align-items-center small">
-                            <span><strong>[{{ team.tag }}]</strong> {{ team.name }}</span>
-                            <a href="{% url 'scrims:team_edit' team.pk %}" class="text-decoration-none">Edit</a>
-                        </li>
-                        {% endfor %}
-                    </ul>
-                {% endif %}
-                <div class="mt-auto">
-                    <a href="{% url 'scrims:team_list' %}" class="btn btn-sm btn-outline-primary">Manage Teams & Requests</a>
-                </div>
-            </div>
+{% if tournament_invites %}
+    <div class="ewc-card ewc-card-accent mb-4">
+        <span class="ewc-kicker">Official Dispatch</span>
+        <h5 class="mb-2">Pending Tournament Invitations</h5>
+        <ul class="ewc-list">
+            {% for inv in tournament_invites %}
+                <li class="ewc-list-item">
+                    <div>
+                        <strong>{{ inv.tournament.name }}</strong>
+                        <span class="ewc-badge ewc-badge-gold">{{ inv.tournament.get_game_title_display }}</span>
+                        <div class="small text-muted">
+                            Invited Squad: <strong>[{{ inv.team.tag }}] {{ inv.team.name }}</strong> ·
+                            Organizer: {{ inv.invited_by.username }}
+                            {% if inv.message %} · Note: "{{ inv.message }}"{% endif %}
+                        </div>
+                    </div>
+                    <form method="post" action="{% url 'scrims:tournament_invite_respond' inv.pk %}" class="d-flex gap-2">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{% url 'accounts:manager_dashboard' %}">
+                        <button type="submit" name="action" value="accept" class="ewc-btn ewc-btn-success ewc-btn-sm">Accept Invite</button>
+                        <button type="submit" name="action" value="decline" class="ewc-btn ewc-btn-danger ewc-btn-sm">Decline</button>
+                    </form>
+                </li>
+            {% endfor %}
+        </ul>
+    </div>
+{% endif %}
+
+<div class="ewc-grid ewc-grid-2">
+    <div class="ewc-card ewc-card-accent">
+        <span class="ewc-kicker">Roster Control</span>
+        <h5>My Squads &amp; Rosters</h5>
+        <p class="text-muted small mb-3">Create squads, review player join requests, and manage active lineups.</p>
+        <div class="mt-auto d-flex gap-2 flex-wrap">
+            <a href="{% url 'scrims:team_list' %}" class="ewc-btn ewc-btn-outline ewc-btn-sm">View My Teams</a>
+            <a href="{% url 'scrims:team_create' %}" class="ewc-btn ewc-btn-primary ewc-btn-sm">+ New Squad</a>
         </div>
     </div>
 
-    <div class="col-md-4">
-        <div class="card h-100 shadow-sm">
-            <div class="card-body d-flex flex-column">
-                <h5 class="card-title">Scrimmage Schedule</h5>
-                <p class="card-text text-muted small">Post scrimmage time slots with automatic 2-hour conflict detection to prevent double-bookings.</p>
-                <div class="mt-auto">
-                    <a href="{% url 'scrims:scrim_create' %}" class="btn btn-sm btn-outline-primary">Schedule a Scrimmage</a>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-md-4">
-        <div class="card h-100 shadow-sm">
-            <div class="card-body d-flex flex-column">
-                <h5 class="card-title">Scrimmage Matchmaking</h5>
-                <p class="card-text text-muted small">Browse open challenges by game title and confirm practice matches against rival squads.</p>
-                <div class="mt-auto">
-                    <a href="{% url 'scrims:scrim_list' %}" class="btn btn-sm btn-outline-success">Open Scrim Board</a>
-                </div>
-            </div>
+    <div class="ewc-card ewc-card-accent">
+        <span class="ewc-kicker">Matchmaking</span>
+        <h5>Independent Scrimmage Board</h5>
+        <p class="text-muted small mb-3">Post open scrimmage challenges or accept matches from other squads.</p>
+        <div class="mt-auto d-flex gap-2 flex-wrap">
+            <a href="{% url 'scrims:scrim_list' %}" class="ewc-btn ewc-btn-outline ewc-btn-sm">Browse Scrims</a>
+            <a href="{% url 'scrims:scrim_create' %}" class="ewc-btn ewc-btn-primary ewc-btn-sm">+ Post Challenge</a>
         </div>
     </div>
 </div>

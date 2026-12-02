@@ -1,4 +1,6 @@
-﻿from django.contrib import messages
+﻿import random
+from datetime import timedelta
+from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db import transaction
@@ -8,16 +10,25 @@ from django.urls import reverse_lazy
 from django.views import View
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 from .forms import (
+    BracketGenerateForm,
     ScrimmageAcceptForm,
     ScrimmageForm,
     ScrimmageStatusForm,
     TeamForm,
     TeamJoinRequestForm,
     TournamentForm,
+    TournamentInviteForm,
     TournamentMatchForm,
     _has_2hour_conflict,
 )
-from .models import Scrimmage, Team, TeamJoinRequest, Tournament
+from .models import (
+    Scrimmage,
+    Team,
+    TeamJoinRequest,
+    Tournament,
+    TournamentInvite,
+    TournamentRegistration,
+)
 
 User = get_user_model()
 
@@ -556,7 +567,7 @@ class TournamentCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
 
     def form_valid(self, form):
         form.instance.organizer = self.request.user
-        messages.success(self.request, f"Tournament '{form.instance.name}' created.")
+        messages.success(self.request, f"Tournament '{form.instance.name}' created ({form.instance.max_teams} slots).")
         return super().form_valid(form)
 
 
@@ -570,19 +581,55 @@ class TournamentDetailView(LoginRequiredMixin, DetailView):
         tournament = self.object
         user = self.request.user
         is_owner = tournament.organizer == user or _is_admin(user)
+        registered_teams = tournament.teams.select_related("manager").prefetch_related("players")
+
         context["is_tournament_organizer"] = is_owner
-        context["registered_teams"] = tournament.teams.select_related("manager")
+        context["registered_teams"] = registered_teams
         context["matches"] = tournament.matches.select_related(
             "host_team", "opponent_team"
-        ).order_by("scheduled_at")
+        ).order_by("round_number", "scheduled_at")
         context["match_form"] = TournamentMatchForm(tournament=tournament) if is_owner else None
+        context["invite_form"] = (
+            TournamentInviteForm(tournament=tournament) if (is_owner and not tournament.is_full) else None
+        )
+        context["bracket_form"] = (
+            BracketGenerateForm() if (is_owner and registered_teams.count() >= 2) else None
+        )
+        context["pending_invites"] = (
+            tournament.invites.filter(status=TournamentInvite.Status.PENDING).select_related("team", "team__manager")
+            if is_owner
+            else TournamentInvite.objects.none()
+        )
+        context["pending_registrations"] = (
+            tournament.registrations.filter(status=TournamentRegistration.Status.PENDING).select_related(
+                "team", "team__manager"
+            )
+            if is_owner
+            else TournamentRegistration.objects.none()
+        )
 
         if _is_manager(user):
+            excluded_ids = (
+                set(tournament.teams.values_list("pk", flat=True))
+                | set(
+                    tournament.registrations.filter(
+                        status=TournamentRegistration.Status.PENDING
+                    ).values_list("team_id", flat=True)
+                )
+            )
             context["eligible_teams"] = Team.objects.filter(
                 manager=user, game_title=tournament.game_title
-            ).exclude(pk__in=tournament.teams.values_list("pk", flat=True))
+            ).exclude(pk__in=excluded_ids)
+            context["manager_pending_registrations"] = tournament.registrations.filter(
+                team__manager=user, status=TournamentRegistration.Status.PENDING
+            ).select_related("team")
+            context["manager_pending_invites"] = tournament.invites.filter(
+                team__manager=user, status=TournamentInvite.Status.PENDING
+            ).select_related("team")
         else:
             context["eligible_teams"] = Team.objects.none()
+            context["manager_pending_registrations"] = TournamentRegistration.objects.none()
+            context["manager_pending_invites"] = TournamentInvite.objects.none()
         return context
 
 
@@ -607,19 +654,170 @@ class TournamentDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
 
 
 class TournamentRegisterTeamView(LoginRequiredMixin, View):
+    """Submits a PENDING registration application from a Team Manager for Organizer approval."""
+
     http_method_names = ["post"]
 
     def post(self, request, pk):
         tournament = get_object_or_404(Tournament, pk=pk)
         team = get_object_or_404(Team, pk=request.POST.get("team_id"), manager=request.user)
+        note = (request.POST.get("note") or "").strip()[:255]
+
         if tournament.status != Tournament.Status.OPEN:
             messages.error(request, "Registration for this tournament is closed.")
+        elif tournament.is_full:
+            messages.error(request, f"{tournament.name} has reached its {tournament.max_teams}-team cap.")
         elif team.game_title != tournament.game_title:
             messages.error(request, "Team game title does not match this tournament.")
+        elif tournament.teams.filter(pk=team.pk).exists():
+            messages.warning(request, f"[{team.tag}] {team.name} is already confirmed in this tournament.")
+        elif TournamentRegistration.objects.filter(
+            tournament=tournament, team=team, status=TournamentRegistration.Status.PENDING
+        ).exists():
+            messages.warning(request, f"[{team.tag}] {team.name} already has a pending application.")
         else:
-            tournament.teams.add(team)
-            messages.success(request, f"[{team.tag}] {team.name} registered for {tournament.name}.")
+            TournamentRegistration.objects.create(
+                tournament=tournament,
+                team=team,
+                note=note,
+                status=TournamentRegistration.Status.PENDING,
+            )
+            messages.success(
+                request,
+                f"Registration submitted for [{team.tag}] {team.name}. Awaiting Organizer approval.",
+            )
         return redirect("scrims:tournament_detail", pk=pk)
+
+
+class TournamentRegistrationRespondView(LoginRequiredMixin, View):
+    """Allows ONLY the tournament creator to Approve or Reject pending team registrations."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        reg = get_object_or_404(
+            TournamentRegistration.objects.select_related("tournament", "team"), pk=pk
+        )
+        tournament = reg.tournament
+        if not (tournament.organizer == request.user or _is_admin(request.user)):
+            messages.error(request, "Only the tournament organizer can review registrations.")
+            return redirect("scrims:tournament_detail", pk=tournament.pk)
+
+        action = (request.POST.get("action") or "").strip().lower()
+        with transaction.atomic():
+            locked_tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+            if action == "approve":
+                if locked_tournament.is_full:
+                    messages.error(
+                        request,
+                        f"Cannot approve: {locked_tournament.name} is already at its {locked_tournament.max_teams}-team limit.",
+                    )
+                    return redirect("scrims:tournament_detail", pk=tournament.pk)
+                reg.status = TournamentRegistration.Status.APPROVED
+                reg.save(update_fields=["status"])
+                locked_tournament.teams.add(reg.team)
+                TournamentInvite.objects.filter(
+                    tournament=locked_tournament,
+                    team=reg.team,
+                    status=TournamentInvite.Status.PENDING,
+                ).update(status=TournamentInvite.Status.ACCEPTED)
+                messages.success(
+                    request,
+                    f"Approved [{reg.team.tag}] {reg.team.name} ({locked_tournament.teams.count()}/{locked_tournament.max_teams} slots filled).",
+                )
+            elif action == "reject":
+                reg.status = TournamentRegistration.Status.REJECTED
+                reg.save(update_fields=["status"])
+                messages.info(request, f"Rejected registration from [{reg.team.tag}] {reg.team.name}.")
+            else:
+                messages.error(request, "Invalid registration decision.")
+        return redirect("scrims:tournament_detail", pk=tournament.pk)
+
+
+class TournamentInviteCreateView(LoginRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        tournament = get_object_or_404(Tournament, pk=pk)
+        if not (tournament.organizer == request.user or _is_admin(request.user)):
+            messages.error(request, "Only the tournament organizer can invite teams.")
+            return redirect("scrims:tournament_detail", pk=pk)
+
+        if tournament.is_full:
+            messages.error(request, f"{tournament.name} is already full ({tournament.max_teams}/{tournament.max_teams}).")
+            return redirect("scrims:tournament_detail", pk=pk)
+
+        form = TournamentInviteForm(request.POST, tournament=tournament)
+        if form.is_valid():
+            team = form.cleaned_data["team"]
+            if tournament.teams.filter(pk=team.pk).exists():
+                messages.warning(request, f"[{team.tag}] {team.name} is already registered.")
+            elif TournamentInvite.objects.filter(
+                tournament=tournament, team=team, status=TournamentInvite.Status.PENDING
+            ).exists():
+                messages.warning(request, f"[{team.tag}] {team.name} already has a pending invite.")
+            else:
+                invite = form.save(commit=False)
+                invite.tournament = tournament
+                invite.invited_by = request.user
+                invite.status = TournamentInvite.Status.PENDING
+                invite.save()
+                messages.success(
+                    request,
+                    f"Invitation sent to [{team.tag}] {team.name} (Manager: {team.manager.username}).",
+                )
+        else:
+            messages.error(request, "Could not send invite. Please select an eligible team.")
+        return redirect("scrims:tournament_detail", pk=pk)
+
+
+class TournamentInviteRespondView(LoginRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        invite = get_object_or_404(
+            TournamentInvite.objects.select_related("tournament", "team"), pk=pk
+        )
+        next_url = request.POST.get("next") or reverse_lazy(
+            "scrims:tournament_detail", kwargs={"pk": invite.tournament_id}
+        )
+
+        if not (invite.team.manager == request.user or _is_admin(request.user)):
+            messages.error(request, "Only the invited team's manager can respond to this invitation.")
+            return redirect(next_url)
+
+        action = (request.POST.get("action") or "").strip().lower()
+        with transaction.atomic():
+            locked_tournament = Tournament.objects.select_for_update().get(pk=invite.tournament_id)
+            if action == "accept":
+                if locked_tournament.is_full:
+                    messages.error(
+                        request,
+                        f"Cannot accept: {locked_tournament.name} has already reached its {locked_tournament.max_teams}-team limit.",
+                    )
+                    return redirect(next_url)
+                invite.status = TournamentInvite.Status.ACCEPTED
+                invite.save(update_fields=["status"])
+                locked_tournament.teams.add(invite.team)
+                TournamentRegistration.objects.filter(
+                    tournament=locked_tournament,
+                    team=invite.team,
+                    status=TournamentRegistration.Status.PENDING,
+                ).update(status=TournamentRegistration.Status.APPROVED)
+                messages.success(
+                    request,
+                    f"[{invite.team.tag}] {invite.team.name} accepted the invite to {locked_tournament.name}!",
+                )
+            elif action == "decline":
+                invite.status = TournamentInvite.Status.DECLINED
+                invite.save(update_fields=["status"])
+                messages.info(
+                    request,
+                    f"Declined tournament invitation for [{invite.team.tag}] {invite.team.name}.",
+                )
+            else:
+                messages.error(request, "Invalid invitation response.")
+        return redirect(next_url)
 
 
 class TournamentDisqualifyTeamView(LoginRequiredMixin, View):
@@ -670,4 +868,71 @@ class TournamentMatchCreateView(LoginRequiredMixin, View):
                 if field != "__all__":
                     for err in errs:
                         messages.error(request, f"{field}: {err}")
+        return redirect("scrims:tournament_detail", pk=pk)
+
+
+class TournamentGenerateBracketView(LoginRequiredMixin, View):
+    """Auto-pairs confirmed tournament teams into Round 1 matches (with bye handling for odd counts)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        tournament = get_object_or_404(Tournament, pk=pk)
+        if not (tournament.organizer == request.user or _is_admin(request.user)):
+            messages.error(request, "Only the tournament organizer can generate brackets.")
+            return redirect("scrims:tournament_detail", pk=pk)
+
+        if tournament.matches.filter(round_number=1).exclude(status=Scrimmage.Status.CANCELLED).exists():
+            messages.warning(request, "Active Round 1 bracket matches already exist for this tournament.")
+            return redirect("scrims:tournament_detail", pk=pk)
+
+        form = BracketGenerateForm(request.POST)
+        if not form.is_valid():
+            for field, errs in form.errors.items():
+                for err in errs:
+                    messages.error(request, f"{field}: {err}")
+            return redirect("scrims:tournament_detail", pk=pk)
+
+        teams = list(tournament.teams.all())
+        if len(teams) < 2:
+            messages.error(request, "At least 2 confirmed teams are required to generate Round 1 matches.")
+            return redirect("scrims:tournament_detail", pk=pk)
+
+        if form.cleaned_data["shuffle_seeds"]:
+            random.shuffle(teams)
+
+        match_format = form.cleaned_data["match_format"]
+        base_time = form.cleaned_data["first_match_time"]
+        server_region = form.cleaned_data["server_region"]
+
+        bye_team = teams.pop() if len(teams) % 2 == 1 else None
+        created_count = 0
+
+        with transaction.atomic():
+            for idx in range(0, len(teams), 2):
+                team_a = teams[idx]
+                team_b = teams[idx + 1]
+                slot_time = base_time + timedelta(hours=2 * (idx // 2))
+                Scrimmage.objects.create(
+                    tournament=tournament,
+                    round_number=1,
+                    host_team=team_a,
+                    opponent_team=team_b,
+                    created_by=request.user,
+                    match_format=match_format,
+                    scheduled_at=slot_time,
+                    server_region=server_region,
+                    notes=f"Round 1 — Match {(idx // 2) + 1}",
+                    status=Scrimmage.Status.ACCEPTED,
+                )
+                created_count += 1
+
+            if tournament.status == Tournament.Status.OPEN:
+                tournament.status = Tournament.Status.ONGOING
+                tournament.save(update_fields=["status"])
+
+        msg = f"Generated {created_count} Round 1 bracket match(es) and set tournament status to Ongoing."
+        if bye_team:
+            msg += f" [{bye_team.tag}] {bye_team.name} received a Round 1 bye."
+        messages.success(request, msg)
         return redirect("scrims:tournament_detail", pk=pk)

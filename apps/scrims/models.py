@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
@@ -79,6 +80,11 @@ class Tournament(models.Model):
         on_delete=models.CASCADE,
         related_name="organized_tournaments",
     )
+    max_teams = models.PositiveIntegerField(
+        default=8,
+        validators=[MinValueValidator(2), MaxValueValidator(64)],
+        help_text="Maximum number of teams allowed in this tournament (2–64).",
+    )
     teams = models.ManyToManyField(Team, related_name="tournaments", blank=True)
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.OPEN)
     start_date = models.DateTimeField()
@@ -88,8 +94,59 @@ class Tournament(models.Model):
     class Meta:
         ordering = ["-start_date"]
 
+    @property
+    def is_full(self):
+        return self.teams.count() >= self.max_teams
+
+    @property
+    def slots_remaining(self):
+        return max(self.max_teams - self.teams.count(), 0)
+
     def __str__(self):
         return f"{self.name} ({self.get_game_title_display()})"
+
+
+class TournamentRegistration(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending Review"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="registrations")
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="tournament_registrations")
+    note = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=15, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.team} -> {self.tournament.name} ({self.status})"
+
+
+class TournamentInvite(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        ACCEPTED = "ACCEPTED", "Accepted"
+        DECLINED = "DECLINED", "Declined"
+
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="invites")
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="tournament_invites")
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="sent_tournament_invites",
+    )
+    message = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=15, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.tournament.name} -> {self.team} ({self.status})"
 
 
 class Scrimmage(models.Model):
@@ -111,6 +168,7 @@ class Scrimmage(models.Model):
         null=True,
         blank=True,
     )
+    round_number = models.PositiveIntegerField(null=True, blank=True)
     host_team = models.ForeignKey(
         Team,
         on_delete=models.CASCADE,

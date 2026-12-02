@@ -1,37 +1,32 @@
 {% extends "base.html" %}
-{% block title %}Edit User | ScrimSync Admin{% endblock %}
+{% block title %}Edit Operator Account | ScrimSync{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-6">
-        <div class="card shadow-sm">
-            <div class="card-body p-4">
-                <h3 class="card-title mb-3">Manage User: {{ object.username }}</h3>
-                <form method="post">
-                    {% csrf_token %}
-                    {% for field in form %}
-                        <div class="mb-3">
-                            {% if field.field.widget.input_type == "checkbox" %}
-                                <div class="form-check">
-                                    {{ field }}
-                                    <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-                                </div>
-                            {% else %}
-                                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-                                {{ field }}
-                            {% endif %}
-                            {% if field.errors %}
-                                <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
-                            {% endif %}
-                        </div>
-                    {% endfor %}
-                    <div class="d-flex gap-2">
-                        <button type="submit" class="btn btn-primary">Save User</button>
-                        <a href="{% url 'accounts:admin_dashboard' %}" class="btn btn-outline-secondary">Cancel</a>
-                    </div>
-                </form>
+<div class="ewc-auth-wrap" style="max-width: 560px;">
+    <div class="ewc-card ewc-card-accent">
+        <span class="ewc-kicker">Platform Governance</span>
+        <h2 class="mb-1">Edit Operator: {{ object.username }}</h2>
+        <p class="text-muted small mb-3">Update account details, active status, or assigned platform role.</p>
+
+        <form method="post">
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+                <div class="ewc-alert ewc-alert-danger">{{ form.non_field_errors|striptags }}</div>
+            {% endif %}
+            {% for field in form %}
+                <div class="ewc-form-group">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}
+                        <div class="text-danger small mt-2">{{ field.errors|striptags }}</div>
+                    {% endif %}
+                </div>
+            {% endfor %}
+            <div class="d-flex gap-2 mt-3">
+                <button type="submit" class="ewc-btn ewc-btn-primary">Save Operator</button>
+                <a href="{% url 'accounts:admin_dashboard' %}" class="ewc-btn ewc-btn-outline">Cancel</a>
             </div>
-        </div>
+        </form>
     </div>
 </div>
 {% endblock %}

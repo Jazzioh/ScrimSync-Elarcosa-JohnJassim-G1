@@ -1,46 +1,32 @@
 ﻿{% extends "base.html" %}
-{% block title %}{% if object %}Edit Scrimmage{% else %}Post Scrimmage Challenge{% endif %} | ScrimSync{% endblock %}
+{% block title %}{% if object %}Edit Match{% else %}Post Scrim Challenge{% endif %} | ScrimSync{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-6">
-        <div class="card shadow-sm">
-            <div class="card-header bg-dark text-white">
-                <h5 class="mb-0">{% if object %}Edit Scrimmage Challenge{% else %}Post Open Scrimmage Challenge{% endif %}</h5>
-            </div>
-            <div class="card-body">
-                {% if form.non_field_errors %}
-                    <div class="alert alert-danger">
-                        {% for error in form.non_field_errors %}
-                            <div>{{ error }}</div>
-                        {% endfor %}
-                    </div>
-                {% endif %}
+<div class="ewc-auth-wrap" style="max-width: 580px;">
+    <div class="ewc-card ewc-card-accent">
+        <span class="ewc-kicker"><span class="ewc-live-dot"></span> Matchmaking Setup</span>
+        <h2 class="mb-1">{% if object %}Update Match Schedule{% else %}Post Scrimmage Challenge{% endif %}</h2>
+        <p class="text-muted small mb-3">Set your host squad, match series format, server region, and kickoff time (2-hour conflict window enforced).</p>
 
-                <form method="post">
-                    {% csrf_token %}
-                    {% for field in form %}
-                        <div class="mb-3">
-                            <label for="{{ field.id_for_label }}" class="form-label fw-semibold">{{ field.label }}</label>
-                            {{ field }}
-                            {% if field.help_text %}
-                                <div class="form-text">{{ field.help_text }}</div>
-                            {% endif %}
-                            {% for error in field.errors %}
-                                <div class="text-danger small mt-1">{{ error }}</div>
-                            {% endfor %}
-                        </div>
-                    {% endfor %}
-
-                    <div class="d-flex justify-content-between mt-4">
-                        <a href="{% url 'scrims:scrim_list' %}" class="btn btn-outline-secondary">Cancel</a>
-                        <button type="submit" class="btn btn-success">
-                            {% if object %}Save Changes{% else %}Post Challenge{% endif %}
-                        </button>
-                    </div>
-                </form>
+        <form method="post">
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+                <div class="ewc-alert ewc-alert-danger">{{ form.non_field_errors|striptags }}</div>
+            {% endif %}
+            {% for field in form %}
+                <div class="ewc-form-group">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}
+                        <div class="text-danger small mt-2">{{ field.errors|striptags }}</div>
+                    {% endif %}
+                </div>
+            {% endfor %}
+            <div class="d-flex gap-2 mt-3">
+                <button type="submit" class="ewc-btn ewc-btn-primary">{% if object %}Update Match{% else %}Broadcast Challenge{% endif %}</button>
+                <a href="{% url 'scrims:scrim_list' %}" class="ewc-btn ewc-btn-outline">Cancel</a>
             </div>
-        </div>
+        </form>
     </div>
 </div>
 {% endblock %}

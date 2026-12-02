@@ -21,7 +21,11 @@ urlpatterns = [
     path("tournaments/create/", views.TournamentCreateView.as_view(), name="tournament_create"),
     path("tournaments/<int:pk>/", views.TournamentDetailView.as_view(), name="tournament_detail"),
     path("tournaments/<int:pk>/delete/", views.TournamentDeleteView.as_view(), name="tournament_delete"),
+    path("tournaments/<int:pk>/invite/", views.TournamentInviteCreateView.as_view(), name="tournament_invite_create"),
+    path("tournament-invites/<int:pk>/respond/", views.TournamentInviteRespondView.as_view(), name="tournament_invite_respond"),
     path("tournaments/<int:pk>/register/", views.TournamentRegisterTeamView.as_view(), name="tournament_register_team"),
+    path("tournament-registrations/<int:pk>/respond/", views.TournamentRegistrationRespondView.as_view(), name="tournament_registration_respond"),
     path("tournaments/<int:pk>/disqualify/<int:team_id>/", views.TournamentDisqualifyTeamView.as_view(), name="tournament_disqualify_team"),
     path("tournaments/<int:pk>/matches/create/", views.TournamentMatchCreateView.as_view(), name="tournament_match_create"),
+    path("tournaments/<int:pk>/generate-bracket/", views.TournamentGenerateBracketView.as_view(), name="tournament_generate_bracket"),
 ]

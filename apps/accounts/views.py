@@ -125,6 +125,16 @@ class ManagerDashboardView(RoleRequiredMixin, TemplateView):
     allowed_roles = (User.Role.TEAM_MANAGER,)
     template_name = "accounts/dashboards/manager_dashboard.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        from apps.scrims.models import TournamentInvite
+
+        context["tournament_invites"] = TournamentInvite.objects.filter(
+            team__manager=self.request.user,
+            status=TournamentInvite.Status.PENDING,
+        ).select_related("tournament", "team", "invited_by")
+        return context
+
 
 class PlayerDashboardView(LoginRequiredMixin, TemplateView):
     template_name = "accounts/dashboards/player_dashboard.html"

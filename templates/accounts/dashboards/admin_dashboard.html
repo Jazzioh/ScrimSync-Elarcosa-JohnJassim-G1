@@ -1,83 +1,69 @@
 {% extends "base.html" %}
-{% block title %}System Admin Dashboard | ScrimSync{% endblock %}
+{% block title %}System Admin Deck | ScrimSync{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="ewc-page-header">
     <div>
-        <h2 class="mb-0">System Admin Dashboard</h2>
-        <p class="text-muted mb-0">Manage platform users, role assignments, and account status.</p>
+        <span class="ewc-kicker"><span class="ewc-live-dot"></span> Platform Governance</span>
+        <h2 class="mb-0">System Admin Deck</h2>
+        <p class="text-muted mb-0">Oversee operator accounts, role assignments, and platform-wide esports activity.</p>
     </div>
-    <a href="{% url 'accounts:profile_detail' %}" class="btn btn-outline-dark">Admin Profile</a>
-</div>
-
-<div class="row g-3 mb-4">
-    <div class="col-md-3">
-        <div class="card shadow-sm text-center p-3">
-            <h6 class="text-muted mb-1">Total Users</h6>
-            <h3 class="mb-0">{{ total_users }}</h3>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card shadow-sm text-center p-3">
-            <h6 class="text-muted mb-1">Team Managers</h6>
-            <h3 class="mb-0">{{ manager_count }}</h3>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card shadow-sm text-center p-3">
-            <h6 class="text-muted mb-1">Competitive Players</h6>
-            <h3 class="mb-0">{{ player_count }}</h3>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card shadow-sm text-center p-3">
-            <h6 class="text-muted mb-1">Organizers</h6>
-            <h3 class="mb-0">{{ organizer_count }}</h3>
-        </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{% url 'scrims:tournament_list' %}" class="ewc-btn ewc-btn-primary">Tournaments</a>
+        <a href="{% url 'scrims:team_list' %}" class="ewc-btn ewc-btn-outline">All Squads</a>
+        <a href="{% url 'scrims:scrim_list' %}" class="ewc-btn ewc-btn-dark">All Matches</a>
     </div>
 </div>
 
-<div class="card shadow-sm">
-    <div class="card-header bg-dark text-white fw-semibold">Registered User Accounts</div>
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
+<div class="ewc-grid ewc-grid-4 mb-4">
+    <div class="ewc-card">
+        <div class="ewc-stat-value">{{ total_users }}</div>
+        <div class="ewc-stat-label">Total Accounts</div>
+    </div>
+    <div class="ewc-card">
+        <div class="ewc-stat-value" style="color: #4ade80;">{{ manager_count }}</div>
+        <div class="ewc-stat-label">Team Managers</div>
+    </div>
+    <div class="ewc-card">
+        <div class="ewc-stat-value" style="color: #7dd3fc;">{{ player_count }}</div>
+        <div class="ewc-stat-label">Players</div>
+    </div>
+    <div class="ewc-card">
+        <div class="ewc-stat-value" style="color: #fbbf24;">{{ organizer_count }}</div>
+        <div class="ewc-stat-label">Organizers</div>
+    </div>
+</div>
+
+<div class="ewc-card ewc-card-accent">
+    <span class="ewc-kicker">User Directory</span>
+    <h5 class="mb-3">Registered Operators</h5>
+    <div class="ewc-table-wrap">
+        <table class="ewc-table">
+            <thead>
                 <tr>
                     <th>Username</th>
-                    <th>Full Name</th>
                     <th>Email</th>
                     <th>Role</th>
-                    <th>IGN</th>
-                    <th>Status</th>
-                    <th class="text-end">Actions</th>
+                    <th>Joined</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
                 {% for u in users %}
-                <tr>
-                    <td class="fw-semibold">{{ u.username }}</td>
-                    <td>{{ u.get_full_name|default:"—" }}</td>
-                    <td>{{ u.email }}</td>
-                    <td><span class="badge bg-secondary">{{ u.get_role_display }}</span></td>
-                    <td>{{ u.in_game_name|default:"—" }}</td>
-                    <td>
-                        {% if u.is_active %}
-                            <span class="badge bg-success">Active</span>
-                        {% else %}
-                            <span class="badge bg-danger">Inactive</span>
-                        {% endif %}
-                    </td>
-                    <td class="text-end">
-                        <a href="{% url 'accounts:admin_user_edit' u.pk %}" class="btn btn-sm btn-outline-primary">Edit</a>
-                        {% if u.pk != request.user.pk %}
-                            <a href="{% url 'accounts:admin_user_delete' u.pk %}" class="btn btn-sm btn-outline-danger">Delete</a>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% empty %}
-                <tr>
-                    <td colspan="7" class="text-center text-muted py-4">No users found.</td>
-                </tr>
+                    <tr>
+                        <td><strong>{{ u.username }}</strong></td>
+                        <td class="small text-muted">{{ u.email|default:"—" }}</td>
+                        <td><span class="ewc-badge ewc-badge-gold">{{ u.get_role_display|default:u.role }}</span></td>
+                        <td class="small text-muted">{{ u.date_joined|date:"M d, Y" }}</td>
+                        <td>
+                            <div class="d-flex gap-1">
+                                <a href="{% url 'accounts:admin_user_edit' u.pk %}" class="ewc-btn ewc-btn-outline ewc-btn-sm">Edit</a>
+                                {% if u != request.user %}
+                                    <a href="{% url 'accounts:admin_user_delete' u.pk %}" class="ewc-btn ewc-btn-danger ewc-btn-sm">Delete</a>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
                 {% endfor %}
             </tbody>
         </table>

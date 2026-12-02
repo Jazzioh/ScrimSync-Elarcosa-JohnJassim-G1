@@ -2,142 +2,276 @@
 {% block title %}{{ tournament.name }} | ScrimSync{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+<div class="ewc-page-header">
     <div>
+        <span class="ewc-kicker"><span class="ewc-live-dot"></span> {{ tournament.get_game_title_display }} · Official Event</span>
         <h2 class="mb-1">{{ tournament.name }}</h2>
-        <p class="text-muted mb-0">
-            <strong>Game:</strong> {{ tournament.get_game_title_display }} ·
-            <strong>Organizer:</strong> {{ tournament.organizer.username }} ·
-            <strong>Starts:</strong> {{ tournament.start_date|date:"M d, Y - h:i A" }} ·
-            <span class="badge bg-dark">{{ tournament.get_status_display }}</span>
-        </p>
+        <div class="d-flex gap-2 flex-wrap align-center small text-muted">
+            <span><strong>Organizer:</strong> {{ tournament.organizer.username }}</span>
+            <span>·</span>
+            <span><strong>Starts:</strong> {{ tournament.start_date|date:"M d, Y - h:i A" }}</span>
+            <span class="ewc-badge ewc-badge-gold">{{ tournament.get_status_display }}</span>
+            {% if tournament.is_full %}
+                <span class="ewc-badge ewc-badge-danger">Full ({{ registered_teams.count }}/{{ tournament.max_teams }})</span>
+            {% else %}
+                <span class="ewc-badge ewc-badge-success">{{ registered_teams.count }}/{{ tournament.max_teams }} Slots Filled</span>
+            {% endif %}
+        </div>
         {% if tournament.description %}
-            <p class="mt-2 mb-0">{{ tournament.description }}</p>
+            <p class="mt-2 mb-0 small">{{ tournament.description }}</p>
         {% endif %}
     </div>
     <div class="d-flex gap-2">
         {% if is_tournament_organizer %}
-            <a href="{% url 'scrims:tournament_delete' tournament.pk %}" class="btn btn-outline-danger">Delete Tournament</a>
+            <a href="{% url 'scrims:tournament_delete' tournament.pk %}" class="ewc-btn ewc-btn-danger ewc-btn-sm">Delete Tournament</a>
         {% endif %}
-        <a href="{% url 'scrims:tournament_list' %}" class="btn btn-outline-secondary">Back to Tournaments</a>
+        <a href="{% url 'scrims:tournament_list' %}" class="ewc-btn ewc-btn-outline ewc-btn-sm">Back to Tournaments</a>
     </div>
 </div>
 
-<div class="row g-4">
-    <div class="col-lg-5">
-        <div class="card shadow-sm mb-3">
-            <div class="card-body">
-                <h5 class="card-title mb-3">Participating Teams ({{ registered_teams.count }})</h5>
-                {% if registered_teams %}
-                    <ul class="list-group list-group-flush mb-3">
-                        {% for team in registered_teams %}
-                            <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+{% if manager_pending_invites %}
+    <div class="ewc-card ewc-card-accent mb-4">
+        <span class="ewc-kicker">Direct Invitation</span>
+        <h5 class="mb-2">You Have Been Invited to {{ tournament.name }}</h5>
+        {% for inv in manager_pending_invites %}
+            <div class="ewc-list-item">
+                <div>
+                    <strong>[{{ inv.team.tag }}] {{ inv.team.name }}</strong>
+                    {% if inv.message %}<span class="text-muted small">— "{{ inv.message }}"</span>{% endif %}
+                </div>
+                <form method="post" action="{% url 'scrims:tournament_invite_respond' inv.pk %}" class="d-flex gap-2">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="accept" class="ewc-btn ewc-btn-success ewc-btn-sm">Accept Invite</button>
+                    <button type="submit" name="action" value="decline" class="ewc-btn ewc-btn-danger ewc-btn-sm">Decline</button>
+                </form>
+            </div>
+        {% endfor %}
+    </div>
+{% endif %}
+
+{% if manager_pending_registrations %}
+    <div class="ewc-alert ewc-alert-warning">
+        <div>
+            <strong>Registration Under Organizer Review:</strong>
+            {% for reg in manager_pending_registrations %}
+                <span class="small">[{{ reg.team.tag }}] {{ reg.team.name }} (Submitted {{ reg.created_at|timesince }} ago)</span>
+            {% endfor %}
+        </div>
+    </div>
+{% endif %}
+
+<div class="ewc-grid ewc-grid-split">
+    <div class="d-flex flex-column gap-3">
+        <div class="ewc-card ewc-card-accent">
+            <div class="ewc-card-header">
+                <h5 class="mb-0">Confirmed Teams ({{ registered_teams.count }}/{{ tournament.max_teams }})</h5>
+                <span class="ewc-badge ewc-badge-gold">{{ tournament.slots_remaining }} Open</span>
+            </div>
+
+            {% if registered_teams %}
+                <ul class="ewc-list mb-3">
+                    {% for team in registered_teams %}
+                        <li class="ewc-list-item">
+                            <div>
+                                <strong class="small">[{{ team.tag }}] {{ team.name }}</strong>
+                                <div class="small text-muted">Mgr: {{ team.manager.username }} · {{ team.players.count }} player(s)</div>
+                            </div>
+                            {% if is_tournament_organizer %}
+                                <form method="post" action="{% url 'scrims:tournament_disqualify_team' tournament.pk team.pk %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="ewc-btn ewc-btn-danger ewc-btn-sm">Disqualify</button>
+                                </form>
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="text-muted small fst-italic">No teams confirmed yet.</p>
+            {% endif %}
+
+            {% if eligible_teams and tournament.status == "OPEN" and not tournament.is_full %}
+                <form method="post" action="{% url 'scrims:tournament_register_team' tournament.pk %}" class="d-flex flex-column gap-2 mt-2">
+                    {% csrf_token %}
+                    <select name="team_id" required>
+                        {% for t in eligible_teams %}
+                            <option value="{{ t.pk }}">[{{ t.tag }}] {{ t.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <input type="text" name="note" maxlength="255" placeholder="Optional roster/seed note for Organizer...">
+                    <button type="submit" class="ewc-btn ewc-btn-success ewc-btn-sm">Apply to Enter Tournament</button>
+                </form>
+            {% elif tournament.is_full %}
+                <div class="small text-danger fw-semibold">All {{ tournament.max_teams }} tournament slots are filled.</div>
+            {% endif %}
+        </div>
+
+        {% if is_tournament_organizer %}
+            <div class="ewc-card">
+                <span class="ewc-kicker">Entry Gatekeeper</span>
+                <h5 class="mb-2">Registration Approval Queue ({{ pending_registrations.count }})</h5>
+                <p class="small text-muted mb-3">Approve or reject squads applying to enter your tournament.</p>
+                {% if pending_registrations %}
+                    <ul class="ewc-list">
+                        {% for reg in pending_registrations %}
+                            <li class="ewc-list-item">
                                 <div>
-                                    <strong>[{{ team.tag }}] {{ team.name }}</strong>
-                                    <div class="small text-muted">Manager: {{ team.manager.username }}</div>
+                                    <strong class="small">[{{ reg.team.tag }}] {{ reg.team.name }}</strong>
+                                    <div class="small text-muted">
+                                        Mgr: {{ reg.team.manager.username }} · {{ reg.team.get_skill_tier_display }}
+                                        {% if reg.note %} — "{{ reg.note }}"{% endif %}
+                                    </div>
                                 </div>
-                                {% if is_tournament_organizer %}
-                                    <form method="post" action="{% url 'scrims:tournament_disqualify_team' tournament.pk team.pk %}">
-                                        {% csrf_token %}
-                                        <button type="submit" class="btn btn-sm btn-outline-danger">Disqualify</button>
-                                    </form>
-                                {% endif %}
+                                <form method="post" action="{% url 'scrims:tournament_registration_respond' reg.pk %}" class="d-flex gap-1">
+                                    {% csrf_token %}
+                                    <button type="submit" name="action" value="approve" class="ewc-btn ewc-btn-success ewc-btn-sm" {% if tournament.is_full %}disabled{% endif %}>Approve</button>
+                                    <button type="submit" name="action" value="reject" class="ewc-btn ewc-btn-danger ewc-btn-sm">Reject</button>
+                                </form>
                             </li>
                         {% endfor %}
                     </ul>
                 {% else %}
-                    <p class="text-muted small fst-italic">No teams registered yet.</p>
-                {% endif %}
-
-                {% if eligible_teams %}
-                    <form method="post" action="{% url 'scrims:tournament_register_team' tournament.pk %}" class="d-flex gap-2">
-                        {% csrf_token %}
-                        <select name="team_id" class="form-select form-select-sm" required>
-                            {% for t in eligible_teams %}
-                                <option value="{{ t.pk }}">[{{ t.tag }}] {{ t.name }}</option>
-                            {% endfor %}
-                        </select>
-                        <button type="submit" class="btn btn-sm btn-success text-nowrap">Register Team</button>
-                    </form>
+                    <p class="text-muted small fst-italic mb-0">No pending registration applications.</p>
                 {% endif %}
             </div>
-        </div>
 
-        {% if is_tournament_organizer and match_form %}
-            <div class="card shadow-sm">
-                <div class="card-body">
-                    <h5 class="card-title mb-3">Schedule Tournament Match</h5>
+            <div class="ewc-card">
+                <span class="ewc-kicker">Direct Recruitment</span>
+                <h5 class="mb-2">Invite Teams</h5>
+                {% if invite_form %}
+                    <form method="post" action="{% url 'scrims:tournament_invite_create' tournament.pk %}" class="d-flex flex-column gap-2">
+                        {% csrf_token %}
+                        <div>
+                            <label>Select Eligible Squad</label>
+                            {{ invite_form.team }}
+                        </div>
+                        <div>
+                            <label>Invitation Message</label>
+                            {{ invite_form.message }}
+                        </div>
+                        <button type="submit" class="ewc-btn ewc-btn-dark ewc-btn-sm">Send Team Invitation</button>
+                    </form>
+                {% else %}
+                    <p class="small text-danger mb-0">Tournament is full ({{ tournament.max_teams }}/{{ tournament.max_teams }}).</p>
+                {% endif %}
+
+                {% if pending_invites %}
+                    <hr class="hr-gold">
+                    <h6 class="small text-muted mb-2">Sent Pending Invitations</h6>
+                    <ul class="ewc-list">
+                        {% for inv in pending_invites %}
+                            <li class="ewc-list-item small">
+                                <span>[{{ inv.team.tag }}] {{ inv.team.name }} (Mgr: {{ inv.team.manager.username }})</span>
+                                <span class="ewc-badge ewc-badge-warning">Pending</span>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            </div>
+
+            {% if bracket_form %}
+                <div class="ewc-card ewc-card-accent">
+                    <span class="ewc-kicker">Automated Seeding</span>
+                    <h5 class="mb-2">Generate Round 1 Bracket</h5>
+                    <p class="small text-muted mb-3">Auto-pair all {{ registered_teams.count }} confirmed teams into Round 1 fixtures.</p>
+                    <form method="post" action="{% url 'scrims:tournament_generate_bracket' tournament.pk %}" class="d-flex flex-column gap-2">
+                        {% csrf_token %}
+                        <div>
+                            <label>Match Format</label>
+                            {{ bracket_form.match_format }}
+                        </div>
+                        <div>
+                            <label>Round 1 Start Time</label>
+                            {{ bracket_form.first_match_time }}
+                        </div>
+                        <div>
+                            <label>Server Region</label>
+                            {{ bracket_form.server_region }}
+                        </div>
+                        <div class="d-flex align-center gap-2">
+                            {{ bracket_form.shuffle_seeds }}
+                            <label for="{{ bracket_form.shuffle_seeds.id_for_label }}" style="margin:0;">Randomize team pairings</label>
+                        </div>
+                        <button type="submit" class="ewc-btn ewc-btn-primary ewc-btn-sm mt-2">Generate Round 1 Bracket</button>
+                    </form>
+                </div>
+            {% endif %}
+
+            {% if match_form %}
+                <div class="ewc-card">
+                    <span class="ewc-kicker">Manual Fixture</span>
+                    <h5 class="mb-3">Schedule Single Match</h5>
                     <form method="post" action="{% url 'scrims:tournament_match_create' tournament.pk %}">
                         {% csrf_token %}
                         {% for field in match_form %}
-                            <div class="mb-2">
-                                <label class="form-label small fw-semibold mb-1">{{ field.label }}</label>
+                            <div class="ewc-form-group">
+                                <label>{{ field.label }}</label>
                                 {{ field }}
                             </div>
                         {% endfor %}
-                        <button type="submit" class="btn btn-primary btn-sm w-100 mt-2">+ Schedule Official Match</button>
+                        <button type="submit" class="ewc-btn ewc-btn-outline ewc-btn-sm w-100">+ Schedule Match</button>
                     </form>
                 </div>
-            </div>
+            {% endif %}
         {% endif %}
     </div>
 
-    <div class="col-lg-7">
-        <div class="card shadow-sm">
-            <div class="card-body">
-                <h5 class="card-title mb-3">Official Tournament Matches</h5>
-                {% if matches %}
-                    {% for scrim in matches %}
-                        <div class="border rounded p-3 mb-3 bg-white">
-                            <div class="d-flex justify-content-between align-items-start mb-1">
-                                <strong>
-                                    [{{ scrim.host_team.tag }}] {{ scrim.host_team.name }}
-                                    <span class="text-muted fw-normal">vs</span>
-                                    {% if scrim.opponent_team %}[{{ scrim.opponent_team.tag }}] {{ scrim.opponent_team.name }}{% else %}TBD{% endif %}
-                                </strong>
-                                {% if scrim.status == "ACCEPTED" %}
-                                    <span class="badge bg-success">Confirmed</span>
-                                {% elif scrim.status == "COMPLETED" %}
-                                    <span class="badge bg-primary">Completed</span>
-                                {% else %}
-                                    <span class="badge bg-secondary">{{ scrim.get_status_display }}</span>
-                                {% endif %}
-                            </div>
-                            <div class="small text-muted mb-2">
-                                {{ scrim.get_match_format_display }} · {{ scrim.scheduled_at|date:"M d, Y - h:i A" }} · {{ scrim.server_region }}
-                            </div>
-                            {% if scrim.notes %}
-                                <p class="small mb-2">{{ scrim.notes }}</p>
-                            {% endif %}
-
-                            {% if is_tournament_organizer %}
-                                <div class="d-flex flex-column gap-2 mt-2">
-                                    {% if scrim.status == "ACCEPTED" %}
-                                        <form method="post" action="{% url 'scrims:scrim_status' scrim.pk %}" class="d-flex gap-2">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="status" value="COMPLETED">
-                                            <input type="text" name="result_summary" maxlength="120" class="form-control form-control-sm" placeholder="Official result (e.g., 2-1)">
-                                            <button type="submit" class="btn btn-sm btn-primary text-nowrap">Approve Completed</button>
-                                        </form>
-                                    {% endif %}
-                                    <div class="d-flex gap-2">
-                                        <a href="{% url 'scrims:scrim_edit' scrim.pk %}" class="btn btn-sm btn-outline-primary">Edit Match</a>
-                                        {% if scrim.status == "ACCEPTED" or scrim.status == "OPEN" %}
-                                            <form method="post" action="{% url 'scrims:scrim_status' scrim.pk %}" class="d-inline">
-                                                {% csrf_token %}
-                                                <input type="hidden" name="status" value="CANCELLED">
-                                                <button type="submit" class="btn btn-sm btn-outline-warning">Cancel Match</button>
-                                            </form>
-                                        {% endif %}
-                                    </div>
-                                </div>
+    <div>
+        <div class="ewc-card ewc-card-accent">
+            <span class="ewc-kicker">Broadcast Schedule</span>
+            <h5 class="mb-3">Official Tournament Matches</h5>
+            {% if matches %}
+                {% for scrim in matches %}
+                    <div class="ewc-match-card">
+                        <div class="d-flex justify-between align-start gap-2 mb-1">
+                            <strong>
+                                {% if scrim.round_number %}<span class="ewc-badge ewc-badge-gold">R{{ scrim.round_number }}</span>{% endif %}
+                                [{{ scrim.host_team.tag }}] {{ scrim.host_team.name }}
+                                <span class="ewc-vs">VS</span>
+                                {% if scrim.opponent_team %}[{{ scrim.opponent_team.tag }}] {{ scrim.opponent_team.name }}{% else %}TBD{% endif %}
+                            </strong>
+                            {% if scrim.status == "ACCEPTED" %}
+                                <span class="ewc-badge ewc-badge-success">Confirmed</span>
+                            {% elif scrim.status == "COMPLETED" %}
+                                <span class="ewc-badge ewc-badge-info">Completed</span>
+                            {% else %}
+                                <span class="ewc-badge">{{ scrim.get_status_display }}</span>
                             {% endif %}
                         </div>
-                    {% endfor %}
-                {% else %}
-                    <p class="text-muted small fst-italic mb-0">No matches scheduled in this tournament yet.</p>
-                {% endif %}
-            </div>
+                        <div class="small text-muted mb-2">
+                            {{ scrim.get_match_format_display }} · {{ scrim.scheduled_at|date:"M d, Y - h:i A" }} · {{ scrim.server_region }}
+                            · <span class="text-gold" data-countdown="{{ scrim.scheduled_at|date:'c' }}"></span>
+                        </div>
+                        {% if scrim.notes %}
+                            <p class="small mb-2">{{ scrim.notes }}</p>
+                        {% endif %}
+
+                        {% if is_tournament_organizer %}
+                            <div class="d-flex flex-column gap-2 mt-2">
+                                {% if scrim.status == "ACCEPTED" %}
+                                    <form method="post" action="{% url 'scrims:scrim_status' scrim.pk %}" class="d-flex gap-2">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="status" value="COMPLETED">
+                                        <input type="text" name="result_summary" maxlength="120" placeholder="Official score (e.g., 2-1)" style="max-width: 210px; padding: 0.35rem 0.6rem;">
+                                        <button type="submit" class="ewc-btn ewc-btn-primary ewc-btn-sm">Approve Completed</button>
+                                    </form>
+                                {% endif %}
+                                <div class="d-flex gap-2">
+                                    <a href="{% url 'scrims:scrim_edit' scrim.pk %}" class="ewc-btn ewc-btn-outline ewc-btn-sm">Edit Match</a>
+                                    {% if scrim.status == "ACCEPTED" or scrim.status == "OPEN" %}
+                                        <form method="post" action="{% url 'scrims:scrim_status' scrim.pk %}">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="status" value="CANCELLED">
+                                            <button type="submit" class="ewc-btn ewc-btn-warning ewc-btn-sm">Cancel Match</button>
+                                        </form>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            {% else %}
+                <p class="text-muted small fst-italic mb-0">No matches scheduled in this tournament yet.</p>
+            {% endif %}
         </div>
     </div>
 </div>

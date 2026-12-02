@@ -1,22 +1,22 @@
 ﻿{% extends "base.html" %}
-{% block title %}Cancel / Delete Scrimmage | ScrimSync{% endblock %}
+{% block title %}Delete Match Record | ScrimSync{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-6">
-        <div class="card shadow-sm border-danger">
-            <div class="card-header bg-danger text-white">
-                <h5 class="mb-0">Cancel / Delete Scrimmage</h5>
-            </div>
-            <div class="card-body">
-                <p>Are you sure you want to delete the scrimmage hosted by <strong>[{{ object.host_team.tag }}] {{ object.host_team.name }}</strong> scheduled for <strong>{{ object.scheduled_at|date:"M d, Y - h:i A" }}</strong>?</p>
-                <form method="post" class="d-flex justify-content-between mt-4">
-                    {% csrf_token %}
-                    <a href="{% url 'scrims:scrim_list' %}" class="btn btn-outline-secondary">Keep Scrimmage</a>
-                    <button type="submit" class="btn btn-danger">Confirm Delete</button>
-                </form>
-            </div>
-        </div>
+<div class="ewc-auth-wrap" style="max-width: 520px;">
+    <div class="ewc-card ewc-card-danger">
+        <span class="ewc-kicker" style="color: var(--ewc-danger);">Irreversible Action</span>
+        <h2 class="mb-2">Delete Match Record</h2>
+        <p class="mb-2">
+            Are you sure you want to permanently remove <strong>{{ object }}</strong>?
+        </p>
+        <p class="small text-muted mb-3">
+            This removes the fixture from the scrimmage and tournament schedule permanently.
+        </p>
+        <form method="post" class="d-flex gap-2">
+            {% csrf_token %}
+            <button type="submit" class="ewc-btn ewc-btn-danger">Yes, Delete Match</button>
+            <a href="{% if object.tournament_id %}{% url 'scrims:tournament_detail' object.tournament_id %}{% else %}{% url 'scrims:scrim_list' %}{% endif %}" class="ewc-btn ewc-btn-outline">Cancel</a>
+        </form>
     </div>
 </div>
 {% endblock %}

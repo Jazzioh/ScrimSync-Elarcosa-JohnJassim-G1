@@ -2,124 +2,106 @@
 {% block title %}Scrim Board | ScrimSync{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="ewc-page-header">
     <div>
+        <span class="ewc-kicker"><span class="ewc-live-dot"></span> Matchmaking Arena</span>
         <h2 class="mb-0">Scrimmage & Match Board</h2>
-        <p class="text-muted mb-0">Independent team challenges and official tournament fixtures.</p>
+        <p class="text-muted mb-0">Independent squad challenges and official tournament fixtures in one live feed.</p>
     </div>
     {% if can_post_scrim %}
-        <a href="{% url 'scrims:scrim_create' %}" class="btn btn-primary">+ Post Scrim Challenge</a>
+        <a href="{% url 'scrims:scrim_create' %}" class="ewc-btn ewc-btn-primary">+ Post Scrim Challenge</a>
     {% endif %}
 </div>
 
-<form method="get" class="row g-2 mb-4">
-    <div class="col-md-4">
-        <input type="text" name="q" value="{{ search_query }}" class="form-control" placeholder="Search team, tournament, or region...">
-    </div>
-    <div class="col-md-3">
-        <select name="game" class="form-select">
-            <option value="">All Games</option>
-            {% for code, label in game_choices %}
-                <option value="{{ code }}" {% if selected_game == code %}selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-        </select>
-    </div>
-    <div class="col-md-3">
-        <select name="status" class="form-select">
-            <option value="">All Statuses</option>
-            {% for code, label in status_choices %}
-                <option value="{{ code }}" {% if selected_status == code %}selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-        </select>
-    </div>
-    <div class="col-md-2 d-flex gap-2">
-        <button type="submit" class="btn btn-outline-primary w-100">Filter</button>
-        {% if search_query or selected_game or selected_status %}
-            <a href="{% url 'scrims:scrim_list' %}" class="btn btn-outline-secondary">Reset</a>
-        {% endif %}
-    </div>
+<form method="get" class="ewc-filter-bar">
+    <input type="search" name="q" value="{{ search_query }}" data-ewc-live-search placeholder="Search team, tag, server region, or tournament...">
+    <select name="game">
+        <option value="">All Games</option>
+        {% for val, label in game_choices %}
+            <option value="{{ val }}" {% if selected_game == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <select name="status">
+        <option value="">All Statuses</option>
+        {% for val, label in status_choices %}
+            <option value="{{ val }}" {% if selected_status == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="ewc-btn ewc-btn-dark">Filter</button>
 </form>
 
 {% if scrimmages %}
-    <div class="row g-3">
-        {% for scrim in scrimmages %}
-        <div class="col-md-6">
-            <div class="card h-100 shadow-sm">
-                <div class="card-body d-flex flex-column">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                        <h5 class="card-title mb-0">
-                            [{{ scrim.host_team.tag }}] {{ scrim.host_team.name }}
-                            <span class="text-muted fw-normal">vs</span>
-                            {% if scrim.opponent_team %}
-                                [{{ scrim.opponent_team.tag }}] {{ scrim.opponent_team.name }}
-                            {% else %}
-                                <span class="text-muted fst-italic">Open Slot</span>
-                            {% endif %}
-                        </h5>
-                        {% if scrim.status == "OPEN" %}
-                            <span class="badge bg-warning text-dark">Open</span>
-                        {% elif scrim.status == "ACCEPTED" %}
-                            <span class="badge bg-success">Confirmed</span>
-                        {% elif scrim.status == "COMPLETED" %}
-                            <span class="badge bg-primary">Completed</span>
-                        {% else %}
-                            <span class="badge bg-secondary">Cancelled</span>
-                        {% endif %}
-                    </div>
-
-                    <div class="mb-2">
-                        {% if scrim.tournament %}
-                            <a href="{% url 'scrims:tournament_detail' scrim.tournament.pk %}" class="badge bg-info text-dark text-decoration-none">
-                                Tournament: {{ scrim.tournament.name }} (Org: {{ scrim.tournament.organizer.username }})
-                            </a>
-                        {% else %}
-                            <span class="badge bg-light text-dark border">Independent Team Scrimmage</span>
-                        {% endif %}
-                    </div>
-
-                    <p class="small text-muted mb-1">
-                        <strong>Game:</strong> {{ scrim.host_team.get_game_title_display }} ({{ scrim.get_match_format_display }})
-                    </p>
-                    <p class="small text-muted mb-1">
-                        <strong>Schedule:</strong> {{ scrim.scheduled_at|date:"M d, Y - h:i A" }} | <strong>Server:</strong> {{ scrim.server_region }}
-                    </p>
-                    {% if scrim.notes %}
-                        <p class="small mt-2 mb-3">{{ scrim.notes }}</p>
+    {% for scrim in scrimmages %}
+        <div class="ewc-card mb-3" data-ewc-filter-item>
+            <div class="d-flex justify-between align-start flex-wrap gap-2 mb-2">
+                <div>
+                    {% if scrim.tournament %}
+                        <span class="ewc-badge ewc-badge-gold">Official Tournament · {{ scrim.tournament.name }}</span>
+                    {% else %}
+                        <span class="ewc-badge">Independent Scrimmage</span>
                     {% endif %}
-
-                    <div class="mt-auto d-flex flex-column gap-2">
-                        {% if scrim.can_complete %}
-                            <form method="post" action="{% url 'scrims:scrim_status' scrim.pk %}" class="d-flex gap-2">
-                                {% csrf_token %}
-                                <input type="hidden" name="status" value="COMPLETED">
-                                <input type="text" name="result_summary" maxlength="120" class="form-control form-control-sm" placeholder="Score / winner (e.g., 2-1)">
-                                <button type="submit" class="btn btn-sm btn-primary text-nowrap">Mark Completed</button>
-                            </form>
+                    <h5 class="mt-2 mb-0">
+                        [{{ scrim.host_team.tag }}] {{ scrim.host_team.name }}
+                        <span class="ewc-vs">VS</span>
+                        {% if scrim.opponent_team %}
+                            [{{ scrim.opponent_team.tag }}] {{ scrim.opponent_team.name }}
+                        {% else %}
+                            <span class="text-muted">OPEN CHALLENGE</span>
                         {% endif %}
-
-                        <div class="d-flex flex-wrap gap-2">
-                            {% if scrim.can_accept %}
-                                <a href="{% url 'scrims:scrim_accept' scrim.pk %}" class="btn btn-sm btn-success">Accept Challenge</a>
-                            {% endif %}
-                            {% if scrim.can_manage %}
-                                <a href="{% url 'scrims:scrim_edit' scrim.pk %}" class="btn btn-sm btn-outline-primary">Edit</a>
-                                {% if scrim.can_cancel %}
-                                    <form method="post" action="{% url 'scrims:scrim_status' scrim.pk %}" class="d-inline">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="status" value="CANCELLED">
-                                        <button type="submit" class="btn btn-sm btn-outline-warning">Cancel Match</button>
-                                    </form>
-                                {% endif %}
-                                <a href="{% url 'scrims:scrim_delete' scrim.pk %}" class="btn btn-sm btn-outline-danger">Delete</a>
-                            {% endif %}
-                        </div>
-                    </div>
+                    </h5>
+                </div>
+                <div class="d-flex gap-1 align-center">
+                    <span class="ewc-badge ewc-badge-info">{{ scrim.host_team.get_game_title_display }}</span>
+                    {% if scrim.status == "OPEN" %}
+                        <span class="ewc-badge ewc-badge-warning">Open</span>
+                    {% elif scrim.status == "ACCEPTED" %}
+                        <span class="ewc-badge ewc-badge-success">Confirmed</span>
+                    {% elif scrim.status == "COMPLETED" %}
+                        <span class="ewc-badge ewc-badge-info">Completed</span>
+                    {% else %}
+                        <span class="ewc-badge ewc-badge-danger">{{ scrim.get_status_display }}</span>
+                    {% endif %}
                 </div>
             </div>
+
+            <div class="small text-muted mb-2">
+                <strong>Format:</strong> {{ scrim.get_match_format_display }} ·
+                <strong>Kickoff:</strong> {{ scrim.scheduled_at|date:"M d, Y - h:i A" }} ·
+                <strong>Region:</strong> {{ scrim.server_region }} ·
+                <span class="text-gold" data-countdown="{{ scrim.scheduled_at|date:'c' }}"></span>
+            </div>
+
+            {% if scrim.notes %}
+                <p class="small mb-2">{{ scrim.notes }}</p>
+            {% endif %}
+
+            <div class="d-flex flex-wrap gap-2 align-center mt-2">
+                {% if scrim.can_accept %}
+                    <a href="{% url 'scrims:scrim_accept' scrim.pk %}" class="ewc-btn ewc-btn-primary ewc-btn-sm">Accept Challenge</a>
+                {% endif %}
+                {% if scrim.can_complete %}
+                    <form method="post" action="{% url 'scrims:scrim_status' scrim.pk %}" class="d-flex gap-1">
+                        {% csrf_token %}
+                        <input type="hidden" name="status" value="COMPLETED">
+                        <input type="text" name="result_summary" maxlength="120" placeholder="Result (e.g., 2-1)" style="max-width: 170px; padding: 0.35rem 0.6rem;">
+                        <button type="submit" class="ewc-btn ewc-btn-success ewc-btn-sm">Mark Completed</button>
+                    </form>
+                {% endif %}
+                {% if scrim.can_manage %}
+                    <a href="{% url 'scrims:scrim_edit' scrim.pk %}" class="ewc-btn ewc-btn-outline ewc-btn-sm">Edit</a>
+                    {% if scrim.can_cancel %}
+                        <form method="post" action="{% url 'scrims:scrim_status' scrim.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="status" value="CANCELLED">
+                            <button type="submit" class="ewc-btn ewc-btn-warning ewc-btn-sm">Cancel</button>
+                        </form>
+                    {% endif %}
+                    <a href="{% url 'scrims:scrim_delete' scrim.pk %}" class="ewc-btn ewc-btn-danger ewc-btn-sm">Delete</a>
+                {% endif %}
+            </div>
         </div>
-        {% endfor %}
-    </div>
+    {% endfor %}
 {% else %}
-    <div class="alert alert-info">No scrimmages or matches found.</div>
+    <div class="ewc-alert ewc-alert-info">No scrimmages or matches found for this filter.</div>
 {% endif %}
 {% endblock %}

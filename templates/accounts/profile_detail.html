@@ -1,42 +1,66 @@
-{% extends "base.html" %}
-{% block title %}My Profile | ScrimSync{% endblock %}
+﻿{% extends "base.html" %}
+{% block title %}Operator Profile | ScrimSync{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-7">
-        <div class="card shadow-sm">
-            <div class="card-body p-4">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h3 class="mb-0">My Profile</h3>
-                    <a href="{% url 'accounts:profile_update' %}" class="btn btn-outline-primary btn-sm">Edit Profile</a>
-                </div>
-                <div class="d-flex align-items-center gap-3 mb-4">
-                    {% if profile_user.avatar %}
-                        <img src="{{ profile_user.avatar.url }}" alt="Avatar" class="rounded-circle object-fit-cover" width="80" height="80">
-                    {% else %}
-                        <div class="rounded-circle bg-secondary text-white d-flex align-items-center justify-content-center fw-bold" style="width:80px;height:80px;">
-                            {{ profile_user.username|slice:":2"|upper }}
-                        </div>
-                    {% endif %}
-                    <div>
-                        <h5 class="mb-1">{{ profile_user.get_full_name|default:profile_user.username }}</h5>
-                        <span class="badge bg-dark">{{ profile_user.get_role_display }}</span>
+{% with target=profile_user|default:user %}
+<div class="ewc-auth-wrap" style="max-width: 640px;">
+    <div class="ewc-card ewc-card-accent">
+        <div class="ewc-card-header">
+            <div class="d-flex align-center gap-3">
+                {% if target.avatar %}
+                    <img src="{{ target.avatar.url }}" alt="{{ target.username }}" style="width:72px;height:72px;object-fit:cover;border:2px solid var(--ewc-gold);border-radius:4px;">
+                {% else %}
+                    <div style="width:72px;height:72px;background:#181d29;border:2px solid var(--ewc-border);border-radius:4px;display:flex;align-items:center;justify-content:center;font-family:var(--ewc-font-display);font-size:1.6rem;font-weight:700;color:var(--ewc-gold);">
+                        {{ target.username|slice:":1"|upper }}
                     </div>
+                {% endif %}
+                <div>
+                    <span class="ewc-kicker"><span class="ewc-live-dot"></span> Account Profile</span>
+                    <h2 class="mb-0">{{ target.username }}</h2>
                 </div>
-                <dl class="row mb-0">
-                    <dt class="col-sm-4">Username</dt>
-                    <dd class="col-sm-8">{{ profile_user.username }}</dd>
-                    <dt class="col-sm-4">Email</dt>
-                    <dd class="col-sm-8">{{ profile_user.email }}</dd>
-                    <dt class="col-sm-4">In-Game Name</dt>
-                    <dd class="col-sm-8">{{ profile_user.in_game_name|default:"Not set" }}</dd>
-                    <dt class="col-sm-4">Discord Tag</dt>
-                    <dd class="col-sm-8">{{ profile_user.discord_tag|default:"Not set" }}</dd>
-                    <dt class="col-sm-4">Contact Number</dt>
-                    <dd class="col-sm-8">{{ profile_user.contact_number|default:"Not set" }}</dd>
-                </dl>
             </div>
+            <span class="ewc-role-pill">{{ target.get_role_display|default:target.role }}</span>
+        </div>
+
+        <ul class="ewc-list mb-3">
+            <li class="ewc-list-item">
+                <span class="text-muted small">Email Address</span>
+                <strong>{{ target.email|default:"Not provided" }}</strong>
+            </li>
+            <li class="ewc-list-item">
+                <span class="text-muted small">Full Name</span>
+                <strong>{{ target.get_full_name|default:"—" }}</strong>
+            </li>
+            {% if target.ign %}
+                <li class="ewc-list-item">
+                    <span class="text-muted small">In-Game Name (IGN)</span>
+                    <strong>{{ target.ign }}</strong>
+                </li>
+            {% endif %}
+            {% if target.discord_tag %}
+                <li class="ewc-list-item">
+                    <span class="text-muted small">Discord</span>
+                    <strong>{{ target.discord_tag }}</strong>
+                </li>
+            {% endif %}
+            {% if target.bio %}
+                <li class="ewc-list-item" style="flex-direction: column; align-items: flex-start;">
+                    <span class="text-muted small">Bio</span>
+                    <p class="small mb-0">{{ target.bio }}</p>
+                </li>
+            {% endif %}
+            <li class="ewc-list-item">
+                <span class="text-muted small">Member Since</span>
+                <strong>{{ target.date_joined|date:"M d, Y" }}</strong>
+            </li>
+        </ul>
+
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'accounts:profile_update' %}" class="ewc-btn ewc-btn-primary ewc-btn-sm">Edit Profile</a>
+            <a href="{% url 'accounts:role_redirect' %}" class="ewc-btn ewc-btn-outline ewc-btn-sm">Back to Dashboard</a>
         </div>
     </div>
 </div>
+{% endwith %}
 {% endblock %}
+

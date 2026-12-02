@@ -1,5 +1,12 @@
 from django.contrib import admin
-from .models import Scrimmage, Team, TeamJoinRequest, Tournament
+from .models import (
+    Scrimmage,
+    Team,
+    TeamJoinRequest,
+    Tournament,
+    TournamentInvite,
+    TournamentRegistration,
+)
 
 
 @admin.register(Team)
@@ -17,12 +24,24 @@ class TeamJoinRequestAdmin(admin.ModelAdmin):
 
 @admin.register(Tournament)
 class TournamentAdmin(admin.ModelAdmin):
-    list_display = ("name", "game_title", "organizer", "status", "start_date")
+    list_display = ("name", "game_title", "organizer", "max_teams", "status", "start_date")
     search_fields = ("name", "organizer__username")
     list_filter = ("game_title", "status")
 
 
+@admin.register(TournamentRegistration)
+class TournamentRegistrationAdmin(admin.ModelAdmin):
+    list_display = ("tournament", "team", "status", "created_at")
+    list_filter = ("status",)
+
+
+@admin.register(TournamentInvite)
+class TournamentInviteAdmin(admin.ModelAdmin):
+    list_display = ("tournament", "team", "invited_by", "status", "created_at")
+    list_filter = ("status",)
+
+
 @admin.register(Scrimmage)
 class ScrimmageAdmin(admin.ModelAdmin):
-    list_display = ("host_team", "opponent_team", "tournament", "match_format", "status", "scheduled_at")
+    list_display = ("host_team", "opponent_team", "tournament", "round_number", "match_format", "status", "scheduled_at")
     list_filter = ("status", "match_format")

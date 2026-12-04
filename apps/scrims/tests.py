@@ -30,7 +30,7 @@ class ScrimSyncHardeningTests(TestCase):
             username="pro_player",
             email="pro_player@scrimsync.test",
             password="TestPassword123!",
-            role="COMPETITIVE_PLAYER",
+            role="PLAYER",
         )
 
         self.team1 = Team.objects.create(

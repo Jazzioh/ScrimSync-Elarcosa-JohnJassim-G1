@@ -32,9 +32,9 @@ from .models import (
 
 User = get_user_model()
 
-MANAGER_ROLES = {"TEAM_MANAGER", "MANAGER"}
-ORGANIZER_ROLES = {"TOURNAMENT_ORGANIZER", "ORGANIZER"}
-ADMIN_ROLES = {"SYSTEM_ADMIN", "ADMIN"}
+MANAGER_ROLES = {User.Role.TEAM_MANAGER}
+ORGANIZER_ROLES = {User.Role.ORGANIZER}
+ADMIN_ROLES = {User.Role.ADMIN}
 
 
 def _user_role(user):
@@ -313,9 +313,6 @@ class TeamJoinRequestRespondView(LoginRequiredMixin, View):
             else:
                 messages.error(request, "Invalid join request action.")
         return redirect("scrims:team_list")
-
-
-TeamJoinRequestActionView = TeamJoinRequestRespondView
 
 
 class ScrimmageListView(LoginRequiredMixin, ListView):

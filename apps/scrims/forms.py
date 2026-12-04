@@ -1,5 +1,6 @@
 ﻿from datetime import timedelta
 from django import forms
+from apps.accounts.models import User
 from django.db.models import Q
 from django.utils import timezone
 from .models import (
@@ -65,7 +66,7 @@ class ScrimmageForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if user is not None:
             role = getattr(user, "role", "")
-            if getattr(user, "is_superuser", False) or role in {"SYSTEM_ADMIN", "ADMIN"}:
+            if getattr(user, "is_superuser", False) or role in {User.Role.ADMIN}:
                 self.fields["host_team"].queryset = Team.objects.all()
             else:
                 self.fields["host_team"].queryset = Team.objects.filter(manager=user)
@@ -97,7 +98,7 @@ class ScrimmageAcceptForm(forms.ModelForm):
         qs = Team.objects.all()
         if user is not None:
             role = getattr(user, "role", "")
-            if not (getattr(user, "is_superuser", False) or role in {"SYSTEM_ADMIN", "ADMIN"}):
+            if not (getattr(user, "is_superuser", False) or role in {User.Role.ADMIN}):
                 qs = qs.filter(manager=user)
         if scrimmage is not None:
             qs = qs.filter(game_title=scrimmage.host_team.game_title).exclude(pk=scrimmage.host_team.pk)

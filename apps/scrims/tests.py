@@ -1,15 +1,14 @@
-﻿import inspect
-from datetime import timedelta
-from django import forms as django_forms
+﻿from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
-from apps.accounts import forms as account_forms
+from apps.accounts.forms import UserProfileUpdateForm
 from apps.scrims.models import Scrimmage, Team, TeamJoinRequest
 
 User = get_user_model()
+TEST_PASSWORD = "TestPassword123!"
 
 
 class ScrimSyncHardeningTests(TestCase):
@@ -17,19 +16,19 @@ class ScrimSyncHardeningTests(TestCase):
         self.manager1 = User.objects.create_user(
             username="mgr_host",
             email="mgr_host@scrimsync.test",
-            password="TestPassword123!",
+            password=TEST_PASSWORD,
             role="TEAM_MANAGER",
         )
         self.manager2 = User.objects.create_user(
             username="mgr_challenger",
             email="mgr_challenger@scrimsync.test",
-            password="TestPassword123!",
+            password=TEST_PASSWORD,
             role="TEAM_MANAGER",
         )
         self.player1 = User.objects.create_user(
             username="pro_player",
             email="pro_player@scrimsync.test",
-            password="TestPassword123!",
+            password=TEST_PASSWORD,
             role="PLAYER",
         )
 
@@ -67,7 +66,7 @@ class ScrimSyncHardeningTests(TestCase):
 
     def test_02_create_scrimmage_valid_input(self):
         """Team Manager can create a valid open scrimmage challenge in the future."""
-        self.client.login(username="mgr_host", password="TestPassword123!")
+        self.client.login(username="mgr_host", password=TEST_PASSWORD)
         response = self.client.post(
             reverse("scrims:scrim_create"),
             self._scrim_payload(self.team1, self.future_time),
@@ -78,7 +77,7 @@ class ScrimSyncHardeningTests(TestCase):
 
     def test_03_create_scrimmage_rejects_past_date(self):
         """Server-side validation rejects scrimmages scheduled in the past."""
-        self.client.login(username="mgr_host", password="TestPassword123!")
+        self.client.login(username="mgr_host", password=TEST_PASSWORD)
         past_time = timezone.now() - timedelta(hours=3)
         response = self.client.post(
             reverse("scrims:scrim_create"),
@@ -96,7 +95,7 @@ class ScrimSyncHardeningTests(TestCase):
             server_region="Asia Pacific",
             created_by=self.manager1,
         )
-        self.client.login(username="mgr_host", password="TestPassword123!")
+        self.client.login(username="mgr_host", password=TEST_PASSWORD)
         response = self.client.post(
             reverse("scrims:scrim_create"),
             self._scrim_payload(self.team1, self.future_time + timedelta(minutes=45)),
@@ -113,7 +112,7 @@ class ScrimSyncHardeningTests(TestCase):
             server_region="Asia Pacific",
             created_by=self.manager1,
         )
-        self.client.login(username="mgr_challenger", password="TestPassword123!")
+        self.client.login(username="mgr_challenger", password=TEST_PASSWORD)
         response = self.client.post(
             reverse("scrims:scrim_accept", args=[scrim.pk]),
             {"opponent_team": ""},
@@ -139,7 +138,7 @@ class ScrimSyncHardeningTests(TestCase):
             server_region="Asia Pacific",
             created_by=self.manager1,
         )
-        self.client.login(username="mgr_challenger", password="TestPassword123!")
+        self.client.login(username="mgr_challenger", password=TEST_PASSWORD)
         response = self.client.post(
             reverse("scrims:scrim_accept", args=[target_scrim.pk]),
             {"opponent_team": self.team2.pk},
@@ -157,7 +156,7 @@ class ScrimSyncHardeningTests(TestCase):
             server_region="Asia Pacific",
             created_by=self.manager1,
         )
-        self.client.login(username="mgr_challenger", password="TestPassword123!")
+        self.client.login(username="mgr_challenger", password=TEST_PASSWORD)
         res_edit = self.client.post(
             reverse("scrims:scrim_edit", args=[scrim.pk]),
             self._scrim_payload(self.team1, self.future_time + timedelta(days=1)),
@@ -169,7 +168,7 @@ class ScrimSyncHardeningTests(TestCase):
 
     def test_08_player_blocked_from_creating_team_or_scrim(self):
         """Competitive Players receive 403 Forbidden when accessing manager creation views."""
-        self.client.login(username="pro_player", password="TestPassword123!")
+        self.client.login(username="pro_player", password=TEST_PASSWORD)
         res_team = self.client.get(reverse("scrims:team_create"))
         res_scrim = self.client.get(reverse("scrims:scrim_create"))
         self.assertEqual(res_team.status_code, 403)
@@ -177,7 +176,7 @@ class ScrimSyncHardeningTests(TestCase):
 
     def test_09_invalid_scrimmage_id_returns_404(self):
         """Requesting a non-existent scrimmage ID returns 404 instead of an unhandled crash."""
-        self.client.login(username="mgr_host", password="TestPassword123!")
+        self.client.login(username="mgr_host", password=TEST_PASSWORD)
         response = self.client.get(reverse("scrims:scrim_edit", args=[99999]))
         self.assertEqual(response.status_code, 404)
 
@@ -185,7 +184,7 @@ class ScrimSyncHardeningTests(TestCase):
         """Enforces one active squad per game title and validates avatar upload file constraints (ISS-02)."""
         m2m_name = Team._meta.many_to_many[0].name
         getattr(self.team1, m2m_name).add(self.player1)
-        self.client.login(username="pro_player", password="TestPassword123!")
+        self.client.login(username="pro_player", password=TEST_PASSWORD)
         response = self.client.post(
             reverse("scrims:team_join_request", args=[self.team2.pk]),
             {"message": "Roamer main"},
@@ -193,28 +192,18 @@ class ScrimSyncHardeningTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(TeamJoinRequest.objects.count(), 0)
 
-        if "avatar" in [f.name for f in User._meta.fields]:
-            profile_form_cls = next(
-                (
-                    cls
-                    for _, cls in inspect.getmembers(account_forms, inspect.isclass)
-                    if issubclass(cls, django_forms.ModelForm)
-                    and "avatar" in getattr(cls.Meta, "fields", [])
-                ),
-                None,
-            )
-            if profile_form_cls is not None:
-                bad_file = SimpleUploadedFile(
-                    "malware.exe",
-                    b"MZ\x90\x00",
-                    content_type="application/x-msdownload",
-                )
-                form = profile_form_cls(
-                    data={"username": "pro_player", "email": "pro@example.com"},
-                    files={"avatar": bad_file},
-                    instance=self.player1,
-                )
-                self.assertFalse(form.is_valid())
+        bad_file = SimpleUploadedFile(
+            "malware.exe",
+            b"MZ\x90\x00",
+            content_type="application/x-msdownload",
+        )
+        form = UserProfileUpdateForm(
+            data={"username": "pro_player", "email": "pro@example.com"},
+            files={"avatar": bad_file},
+            instance=self.player1,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("avatar", form.errors)
 
     def test_11_complete_scrimmage_and_record_result(self):
         """Accepted scrimmages can be marked COMPLETED with match result notes."""
@@ -227,7 +216,7 @@ class ScrimSyncHardeningTests(TestCase):
             status=Scrimmage.Status.ACCEPTED,
             created_by=self.manager1,
         )
-        self.client.login(username="mgr_host", password="TestPassword123!")
+        self.client.login(username="mgr_host", password=TEST_PASSWORD)
         response = self.client.post(
             reverse("scrims:scrim_status", args=[scrim.pk]),
             {"status": "COMPLETED", "result_summary": "2-1 RORA"},
@@ -240,7 +229,7 @@ class ScrimSyncHardeningTests(TestCase):
     def test_12_roster_member_removal_and_filtering(self):
         """Managers can remove a roster player and filter scrims/teams by game or query."""
         self.team1.players.add(self.player1)
-        self.client.login(username="mgr_host", password="TestPassword123!")
+        self.client.login(username="mgr_host", password=TEST_PASSWORD)
         res_remove = self.client.post(
             reverse("scrims:team_member_remove", args=[self.team1.pk, self.player1.pk])
         )
@@ -250,3 +239,4 @@ class ScrimSyncHardeningTests(TestCase):
         res_filter = self.client.get(reverse("scrims:team_list"), {"game": "MLBB", "q": "RORA"})
         self.assertEqual(res_filter.status_code, 200)
         self.assertContains(res_filter, "Aurora Gaming PH")
+        self.assertNotContains(res_filter, "Exceed Esports")

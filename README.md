@@ -1,91 +1,88 @@
 # ScrimSync-Elarcosa-JohnJassim-G1
 
-**ScrimSync** is a centralized esports team management and practice match (scrimmage) scheduling web platform built with Django and Supabase PostgreSQL. It streamlines squad roster coordination, player join requests, conflict-free scrimmage matchmaking, and tournament brackets across Competitive Players, Team Managers, Tournament Organizers, and System Administrators.
+**ScrimSync** is a centralized esports team management and practice match (scrimmage) scheduling web platform built with Django. It streamlines squad roster coordination, player join requests, and conflict-free scrimmage matchmaking across Competitive Players, Team Managers, Tournament Organizers, and System Administrators.
 
 ---
 
 ## Core Feature: Team Roster Management & Scrimmage Matchmaking
 
-The ScrimSync vertical slice delivers hardened squad management, scrimmage scheduling, and tournament operations inside `apps/scrims/`:
+The ScrimSync vertical slice delivers hardened squad management and scrimmage scheduling inside `apps/scrims/`:
 
-- **Team Roster Management & Squad Join Requests:**
-  - **Team Managers** can create, edit, and delete esports squads (`Team`), assign active roster members, and approve/decline incoming squad join requests (`TeamJoinRequest`).
-  - **Competitive Players** can browse registered squads, submit join requests with an optional role/rank note, and track their active squad memberships (enforcing one active squad per game title).
-- **Hardened Scrimmage Scheduling & Matchmaking:**
-  - **Team Managers** can post open scrimmage challenges (`Scrimmage`) specifying their host squad, future date/time, server region, and match notes.
-  - **Validation & Business Rules:** Prevents scheduling scrimmages in the past and enforces a **2-hour conflict detection window** for both hosting and challenging squads.
-- **Tournament Operations & Bracket Generation:**
-  - **Tournament Organizers** can host tournaments with configurable team slot caps (`max_teams`), approve/reject squad registration applications, send direct invitations to eligible squads, auto-generate Round 1 brackets, and approve official match scores.
-- **Security & Data Integrity:**
-  - View-level `LoginRequiredMixin` and `UserPassesTestMixin` role/ownership checks, `POST`-only mutations with CSRF protection, atomic database transactions (`transaction.atomic()`), and custom `404` / `500` error pages.
+* **Team Roster Management & Squad Join Requests:**
+  * **Team Managers** can create, edit, and delete esports squads (`Team`), assign active roster members, and approve/decline incoming squad join requests (`TeamJoinRequest`).
+  * **Competitive Players** can browse registered squads, submit join requests with an optional role/rank note, and track their active squad memberships (enforcing one active squad per game title).
+* **Hardened Scrimmage Scheduling & Matchmaking:**
+  * **Team Managers** can post open scrimmage challenges (`Scrimmage`) specifying their host squad, future date/time, server region, and match notes.
+  * **Validation & Business Rules:** Prevents scheduling scrimmages in the past and enforces a **2-hour conflict detection window** for both hosting and challenging squads.
+  * **Security & Data Integrity:** View-level `LoginRequiredMixin` and `UserPassesTestMixin` role/ownership checks, `POST`-only mutations with CSRF protection, atomic database transactions (`transaction.atomic()`), and custom `404` / `500` error pages.
 
 ---
 
 ## Tech Stack
 
-- **Backend:** Python 3.12, Django 6.x
-- **Database:** PostgreSQL (Supabase) / SQLite local fallback
-- **Frontend:** Django Templates, Custom EWC Broadcast CSS/JS (`static/css/ewc.css`, `static/js/ewc.js`)
-- **Documentation:** `docs/ScrimSync-Elarcosa-JohnJassim-G1-PD3.pdf`, `docs/ScrimSync-Elarcosa-JohnJassim-G1-Progress.pdf`
+* **Backend:** Python 3.12, Django 6.1
+* **Database:** SQLite by default (no setup needed); PostgreSQL is optional
+* **Frontend:** Django Templates, Bootstrap 5
+* **Documentation:** `docs/ScrimSync-Elarcosa-JohnJassim-G1-PD3.pdf`
 
 ---
 
-## Local Setup & Installation
+## Setup and Run
 
-1. **Clone the repository and switch to `develop`:**
+These steps work from a fresh clone. No database server or secret files are needed beyond the `.env` you create in step 4.
+
+Windows (PowerShell). On macOS or Linux, use `source venv/bin/activate` and `cp .env.example .env` instead.
+
+1. **Clone the repository and open the folder:**
    ```powershell
-   git clone [https://github.com/Jazzioh/ScrimSync-Elarcosa-JohnJassim-G1.git](https://github.com/Jazzioh/ScrimSync-Elarcosa-JohnJassim-G1.git)
+   git clone https://github.com/Jazzioh/ScrimSync-Elarcosa-JohnJassim-G1.git
    cd ScrimSync-Elarcosa-JohnJassim-G1
-   git checkout develop
+   git checkout main
    ```
-
-2. **Create and activate the virtual environment:**
+2. **Create and activate a virtual environment:**
    ```powershell
    python -m venv venv
    venv\Scripts\activate
    ```
-
-3. **Install dependencies:**
+3. **Install the dependencies:**
    ```powershell
    pip install -r requirements.txt
    ```
-
-4. **Create `.env` in the project root with your own database credentials:**
-   ```env
-   SECRET_KEY=your-secret-key
-   DEBUG=True
-   ALLOWED_HOSTS=127.0.0.1,localhost
-
-   DB_NAME=postgres
-   DB_USER=postgres
-   DB_PASSWORD=your_database_password
-   DB_HOST=your_database_host
-   DB_PORT=5432
+4. **Create your `.env` file:**
+   ```powershell
+   Copy-Item .env.example .env
    ```
-
-5. **Run migrations and start the development server:**
+5. **Set `SECRET_KEY`.** Generate a key, then paste it after `SECRET_KEY=` in `.env`:
+   ```powershell
+   python -c "import secrets; print(secrets.token_urlsafe(50))"
+   ```
+6. **Create the database tables.** A local SQLite file (`db.sqlite3`) is created automatically:
    ```powershell
    python manage.py migrate
+   ```
+7. **Optional: create an admin account:**
+   ```powershell
    python manage.py createsuperuser
+   ```
+8. **Start the server** and open http://127.0.0.1:8000/
+   ```powershell
    python manage.py runserver
    ```
-   *(Additional Player, Team Manager, and Tournament Organizer accounts can be created at `/accounts/register/`.)*
+
+To use PostgreSQL instead of SQLite, fill in `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT` in `.env`. Leave them empty to keep using SQLite.
 
 ---
 
 ## Running the Tests
 
-1. Activate the virtual environment:
-   ```powershell
-   venv\Scripts\activate
-   ```
-2. Make sure `.env` exists in the project root with `SECRET_KEY`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_HOST` set. The tests use an in-memory SQLite database, so no live Postgres connection is needed, but the settings still load these values.
+1. Activate the virtual environment (step 2 above).
+2. Make sure `.env` exists with `SECRET_KEY` set (steps 4 and 5 above).
 3. Run:
    ```powershell
    python manage.py test
    ```
 
-Expected result: 12 tests run, all passing.
+Expected result: **12 tests run, all passing (OK).** The tests use a temporary in-memory SQLite database, so no database setup is needed.
 
 Test coverage for the scrims app:
 - Login required for scrim pages
@@ -95,4 +92,5 @@ Test coverage for the scrims app:
 - Role-based access (players blocked from manager pages)
 - Invalid IDs return 404
 - Join-request rules and avatar upload validation
-- Tournament slot caps, registration approvals, and bracket generation
+- Marking an accepted scrim as completed with a result
+- Roster member removal and scrim/team filtering

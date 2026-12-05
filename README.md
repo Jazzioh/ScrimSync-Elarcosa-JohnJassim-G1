@@ -100,7 +100,7 @@ Test coverage for the scrims app:
 
 ## Deployment
 
-**Live site:** [https://REPLACE-WITH-RENDER-URL.onrender.com](https://REPLACE-WITH-RENDER-URL.onrender.com)
+**Live site:** [https://scrimsync-elarcosa-johnjassim-g1.onrender.com](https://scrimsync-elarcosa-johnjassim-g1.onrender.com)
 
 **Repository:** https://github.com/Jazzioh/ScrimSync-Elarcosa-JohnJassim-G1
 

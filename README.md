@@ -94,3 +94,42 @@ Test coverage for the scrims app:
 - Join-request rules and avatar upload validation
 - Marking an accepted scrim as completed with a result
 - Roster member removal and scrim/team filtering
+
+
+---
+
+## Deployment
+
+**Live site:** [https://REPLACE-WITH-RENDER-URL.onrender.com](https://REPLACE-WITH-RENDER-URL.onrender.com)
+
+**Repository:** https://github.com/Jazzioh/ScrimSync-Elarcosa-JohnJassim-G1
+
+The site runs on Render (web service) with a hosted PostgreSQL database on Supabase. It is deployed from the `main` branch.
+
+### Test accounts
+
+All demo accounts use the same test password: `ScrimDemo2026!`
+
+| Role | Username |
+|---|---|
+| System Admin | `demo_admin` |
+| Team Manager | `demo_manager` (also `demo_manager2`) |
+| Competitive Player | `demo_player` |
+| Tournament Organizer | `demo_organizer` |
+
+These are test accounts for demonstration only.
+
+### Deployment steps
+
+1. **Database:** create a Supabase project and copy the Session pooler connection details (host, port, user, database, password).
+2. **Web service:** on Render, create a Web Service from this repository, branch `main`.
+   - Build command: `pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate`
+   - Start command: `gunicorn config.wsgi:application`
+3. **Environment variables** (set in Render, never committed):
+   - `SECRET_KEY`: a long random value
+   - `DEBUG`: `False`
+   - `ALLOWED_HOSTS`: your Render hostname, for example `scrimsync.onrender.com`
+   - `CSRF_TRUSTED_ORIGINS`: `https://your-render-hostname.onrender.com`
+   - `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE`: the Supabase values (`DB_SSLMODE=require`)
+4. **Load demo data:** open the Render Shell and run `python manage.py seed_demo`. It is safe to run more than once.
+5. **Check:** open the live link in a private window, log in with each test account, and confirm the core feature works.

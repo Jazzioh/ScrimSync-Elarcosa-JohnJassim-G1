@@ -95,12 +95,11 @@ Test coverage for the scrims app:
 - Marking an accepted scrim as completed with a result
 - Roster member removal and scrim/team filtering
 
-
 ---
 
 ## Deployment
 
-**Live site:** [https://scrimsync-elarcosa-johnjassim-g1.onrender.com](https://scrimsync-elarcosa-johnjassim-g1.onrender.com)
+**Live site:** [https://scrimsync.onrender.com](https://scrimsync.onrender.com)
 
 **Repository:** https://github.com/Jazzioh/ScrimSync-Elarcosa-JohnJassim-G1
 
@@ -128,8 +127,9 @@ These are test accounts for demonstration only.
 3. **Environment variables** (set in Render, never committed):
    - `SECRET_KEY`: a long random value
    - `DEBUG`: `False`
-   - `ALLOWED_HOSTS`: your Render hostname, for example `scrimsync.onrender.com`
-   - `CSRF_TRUSTED_ORIGINS`: `https://your-render-hostname.onrender.com`
+   - `DJANGO_SETTINGS_MODULE`: `config.settings.production`
+   - `ALLOWED_HOSTS`: `scrimsync.onrender.com`
+   - `CSRF_TRUSTED_ORIGINS`: `https://scrimsync.onrender.com`
    - `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE`: the Supabase values (`DB_SSLMODE=require`)
-4. **Load demo data:** open the Render Shell and run `python manage.py seed_demo`. It is safe to run more than once.
+4. **Load demo data:** run `python manage.py seed_demo` from your own computer, with `.env` set to the hosted Supabase database values. This writes the demo data to the live database. It is safe to run more than once.
 5. **Check:** open the live link in a private window, log in with each test account, and confirm the core feature works.

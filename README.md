@@ -99,7 +99,7 @@ Test coverage for the scrims app:
 
 ## Deployment
 
-**Live site:** [https://scrimsync.onrender.com](https://scrimsync.onrender.com)
+**Live site:** [https://scrimsync-elarcosa-johnjassim-g1.onrender.com](https://scrimsync-elarcosa-johnjassim-g1.onrender.com)
 
 **Repository:** https://github.com/Jazzioh/ScrimSync-Elarcosa-JohnJassim-G1
 
@@ -128,8 +128,8 @@ These are test accounts for demonstration only.
    - `SECRET_KEY`: a long random value
    - `DEBUG`: `False`
    - `DJANGO_SETTINGS_MODULE`: `config.settings.production`
-   - `ALLOWED_HOSTS`: `scrimsync.onrender.com`
-   - `CSRF_TRUSTED_ORIGINS`: `https://scrimsync.onrender.com`
+   - `ALLOWED_HOSTS`: `scrimsync-elarcosa-johnjassim-g1.onrender.com`
+   - `CSRF_TRUSTED_ORIGINS`: `https://scrimsync-elarcosa-johnjassim-g1.onrender.com`
    - `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE`: the Supabase values (`DB_SSLMODE=require`)
 4. **Load demo data:** run `python manage.py seed_demo` from your own computer, with `.env` set to the hosted Supabase database values. This writes the demo data to the live database. It is safe to run more than once.
 5. **Check:** open the live link in a private window, log in with each test account, and confirm the core feature works.

@@ -5,6 +5,9 @@ app_name = "scrims"
 
 urlpatterns = [
     path("", views.ScrimmageListView.as_view(), name="scrim_list"),
+    path("notifications/", views.NotificationListView.as_view(), name="notifications"),
+    path("availability/", views.AvailabilityView.as_view(), name="availability"),
+    path("availability/<int:pk>/delete/", views.AvailabilityDeleteView.as_view(), name="availability_delete"),
     path("create/", views.ScrimmageCreateView.as_view(), name="scrim_create"),
     path("<int:pk>/edit/", views.ScrimmageUpdateView.as_view(), name="scrim_edit"),
     path("<int:pk>/accept/", views.ScrimmageAcceptView.as_view(), name="scrim_accept"),

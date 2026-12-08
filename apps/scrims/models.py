@@ -204,3 +204,48 @@ class Scrimmage(models.Model):
     def __str__(self):
         opp = self.opponent_team.tag if self.opponent_team else "OPEN"
         return f"{self.host_team.tag} vs {opp} ({self.scheduled_at:%Y-%m-%d %H:%M})"
+
+class Notification(models.Model):
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="notifications",
+    )
+    message = models.CharField(max_length=255)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.recipient}: {self.message}"
+
+
+def notify_team(team, message):
+    """Send an in-site alert to the team's manager and every player on its roster."""
+    recipients = {team.manager.pk: team.manager}
+    for player in team.players.all():
+        recipients[player.pk] = player
+    Notification.objects.bulk_create(
+        [Notification(recipient=user, message=message) for user in recipients.values()]
+    )
+
+
+class Availability(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="availabilities")
+    available_date = models.DateField()
+    time_slot = models.TimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["available_date", "time_slot"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["team", "available_date", "time_slot"],
+                name="unique_team_availability_slot",
+            ),
+        ]
+
+    def __str__(self):
+        return f"[{self.team.tag}] {self.available_date} {self.time_slot:%H:%M}"

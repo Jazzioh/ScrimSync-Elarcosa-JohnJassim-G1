@@ -1,15 +1,16 @@
 ﻿import random
-from datetime import timedelta
+from datetime import datetime, timedelta
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
 from django.views import View
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 from .forms import (
+    AvailabilityForm,
     BracketGenerateForm,
     ScrimmageAcceptForm,
     ScrimmageForm,
@@ -21,6 +22,9 @@ from .forms import (
     TournamentMatchForm,
     _has_2hour_conflict,
 )
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_time
+from .models import Availability, Notification, notify_team
 from .models import (
     Scrimmage,
     Team,
@@ -338,6 +342,9 @@ class ScrimmageListView(LoginRequiredMixin, ListView):
             qs = qs.filter(host_team__game_title=game_filter)
         if status_filter and status_filter in Scrimmage.Status.values:
             qs = qs.filter(status=status_filter)
+        tier_filter = (self.request.GET.get("tier") or "").strip().upper()
+        if tier_filter and tier_filter in Team.SkillTier.values:
+            qs = qs.filter(host_team__skill_tier=tier_filter)
         if query:
             qs = qs.filter(
                 Q(host_team__name__icontains=query)
@@ -365,6 +372,8 @@ class ScrimmageListView(LoginRequiredMixin, ListView):
         context["can_post_scrim"] = _can_post_scrim(user)
         context["game_choices"] = Team.GameTitle.choices
         context["status_choices"] = Scrimmage.Status.choices
+        context["tier_choices"] = Team.SkillTier.choices
+        context["selected_tier"] = (self.request.GET.get("tier") or "").strip().upper()
         context["selected_game"] = (self.request.GET.get("game") or "").strip().upper()
         context["selected_status"] = (self.request.GET.get("status") or "").strip().upper()
         context["search_query"] = (self.request.GET.get("q") or "").strip()
@@ -384,6 +393,14 @@ class ScrimmageCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
         kwargs = super().get_form_kwargs()
         kwargs["user"] = self.request.user
         return kwargs
+
+    def get_initial(self):
+        initial = super().get_initial()
+        day = parse_date(self.request.GET.get("date") or "")
+        slot = parse_time(self.request.GET.get("time") or "")
+        if day and slot:
+            initial["scheduled_at"] = timezone.make_aware(datetime.combine(day, slot))
+        return initial
 
     def form_valid(self, form):
         host_team = form.cleaned_data["host_team"]
@@ -476,6 +493,10 @@ class ScrimmageAcceptView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
             self.request,
             f"Challenge accepted by [{opponent.tag}] {opponent.name}. Match confirmed.",
         )
+        when = timezone.localtime(locked_scrim.scheduled_at)
+        text = f"Match confirmed: [{locked_scrim.host_team.tag}] vs [{opponent.tag}] on {when:%b %d, %H:%M}."
+        notify_team(locked_scrim.host_team, text)
+        notify_team(opponent, text)
         return redirect(self.success_url)
 
 
@@ -517,6 +538,12 @@ class ScrimmageStatusUpdateView(LoginRequiredMixin, View):
 
         label = "completed" if new_status == Scrimmage.Status.COMPLETED else "cancelled"
         messages.success(request, f"Match marked as {label}.")
+        when = timezone.localtime(scrim.scheduled_at)
+        opponent_tag = scrim.opponent_team.tag if scrim.opponent_team else "TBD"
+        text = f"Match {label}: [{scrim.host_team.tag}] vs [{opponent_tag}] on {when:%b %d, %H:%M}."
+        notify_team(scrim.host_team, text)
+        if scrim.opponent_team:
+            notify_team(scrim.opponent_team, text)
         return redirect(next_url)
 
 
@@ -536,6 +563,87 @@ class ScrimmageDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
         if tournament_id:
             return redirect("scrims:tournament_detail", pk=tournament_id)
         return response
+
+
+class NotificationListView(LoginRequiredMixin, ListView):
+    template_name = "scrims/notification_list.html"
+    context_object_name = "notifications"
+
+    def get_queryset(self):
+        return Notification.objects.filter(recipient=self.request.user)
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        items = list(ctx["object_list"])
+        unread_ids = {n.pk for n in items if not n.is_read}
+        if unread_ids:
+            Notification.objects.filter(pk__in=unread_ids).update(is_read=True)
+        ctx["unread_ids"] = unread_ids
+        return ctx
+
+
+def _matching_slots(team):
+    """Other teams in the same game and skill tier that share an open date and time with this team."""
+    own = {(a.available_date, a.time_slot) for a in team.availabilities.all()}
+    if not own:
+        return []
+    others = (
+        Availability.objects.filter(team__game_title=team.game_title, team__skill_tier=team.skill_tier)
+        .exclude(team=team)
+        .select_related("team")
+    )
+    return [a for a in others if (a.available_date, a.time_slot) in own]
+
+
+class AvailabilityView(LoginRequiredMixin, UserPassesTestMixin, View):
+    template_name = "scrims/availability.html"
+
+    def test_func(self):
+        return _is_manager(self.request.user)
+
+    def _team(self):
+        return Team.objects.filter(manager=self.request.user).order_by("name").first()
+
+    def _render(self, request, form):
+        team = self._team()
+        context = {"team": team, "form": form}
+        if team:
+            context["slots"] = team.availabilities.all()
+            context["matches"] = _matching_slots(team)
+        return render(request, self.template_name, context)
+
+    def get(self, request):
+        return self._render(request, AvailabilityForm())
+
+    def post(self, request):
+        team = self._team()
+        if team is None:
+            messages.error(request, "You need a squad before you can set availability.")
+            return redirect("scrims:availability")
+        form = AvailabilityForm(request.POST)
+        if form.is_valid():
+            slot = form.save(commit=False)
+            slot.team = team
+            try:
+                slot.save()
+                messages.success(request, "Availability slot added.")
+                return redirect("scrims:availability")
+            except IntegrityError:
+                form.add_error(None, "This slot is already on your calendar.")
+        return self._render(request, form)
+
+
+class AvailabilityDeleteView(LoginRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        slot = get_object_or_404(Availability.objects.select_related("team"), pk=pk)
+        if slot.team.manager != request.user:
+            messages.error(request, "You can only remove slots from your own squad.")
+        else:
+            slot.delete()
+            messages.info(request, "Availability slot removed.")
+        return redirect("scrims:availability")
 
 
 class TournamentListView(LoginRequiredMixin, ListView):

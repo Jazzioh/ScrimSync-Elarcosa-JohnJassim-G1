@@ -22,6 +22,8 @@
                     <a href="{% url 'scrims:scrim_list' %}" class="ewc-nav-link">Scrim Board</a>
                     <a href="{% url 'scrims:tournament_list' %}" class="ewc-nav-link">Tournaments</a>
                     <a href="{% url 'accounts:profile_detail' %}" class="ewc-nav-link">Profile</a>
+                    {% if user.role == 'TEAM_MANAGER' %}<a href="{% url 'scrims:availability' %}" class="ewc-nav-link">Availability</a>{% endif %}
+                    <a href="{% url 'scrims:notifications' %}" class="ewc-nav-link">Alerts{% if unread_notification_count %} ({{ unread_notification_count }}){% endif %}</a>
                 </nav>
 
                 <div class="ewc-nav-user">

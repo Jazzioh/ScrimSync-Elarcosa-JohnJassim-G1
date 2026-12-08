@@ -27,6 +27,12 @@
             <option value="{{ val }}" {% if selected_status == val %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
     </select>
+    <select name="tier">
+        <option value="">All Skill Tiers</option>
+        {% for val, label in tier_choices %}
+            <option value="{{ val }}" {% if selected_tier == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
     <button type="submit" class="ewc-btn ewc-btn-dark">Filter</button>
 </form>
 

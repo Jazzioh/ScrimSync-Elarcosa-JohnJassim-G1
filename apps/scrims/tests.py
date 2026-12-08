@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from apps.accounts.forms import UserProfileUpdateForm
-from apps.scrims.models import Scrimmage, Team, TeamJoinRequest
+from apps.scrims.models import Notification, Scrimmage, Team, TeamJoinRequest
 
 User = get_user_model()
 TEST_PASSWORD = "TestPassword123!"
@@ -240,3 +240,73 @@ class ScrimSyncHardeningTests(TestCase):
         self.assertEqual(res_filter.status_code, 200)
         self.assertContains(res_filter, "Aurora Gaming PH")
         self.assertNotContains(res_filter, "Exceed Esports")
+
+class MatchNotificationTests(TestCase):
+    def setUp(self):
+        self.host_mgr = User.objects.create_user(
+            username="notif_host", email="notif_host@scrimsync.test",
+            password=TEST_PASSWORD, role="TEAM_MANAGER",
+        )
+        self.away_mgr = User.objects.create_user(
+            username="notif_away", email="notif_away@scrimsync.test",
+            password=TEST_PASSWORD, role="TEAM_MANAGER",
+        )
+        self.host = Team.objects.create(name="Notif Host", tag="NHO", game_title="MLBB", manager=self.host_mgr)
+        self.away = Team.objects.create(name="Notif Away", tag="NAW", game_title="MLBB", manager=self.away_mgr)
+        self.scrim = Scrimmage.objects.create(
+            host_team=self.host, created_by=self.host_mgr,
+            scheduled_at=timezone.now() + timedelta(days=2),
+            match_format="BO3", status="OPEN",
+        )
+
+    def test_13_accepting_challenge_alerts_both_managers(self):
+        self.client.login(username="notif_away", password=TEST_PASSWORD)
+        res = self.client.post(
+            reverse("scrims:scrim_accept", args=[self.scrim.pk]), {"opponent_team": self.away.pk}
+        )
+        self.assertEqual(res.status_code, 302)
+        self.assertTrue(Notification.objects.filter(recipient=self.host_mgr, message__startswith="Match confirmed").exists())
+        self.assertTrue(Notification.objects.filter(recipient=self.away_mgr, message__startswith="Match confirmed").exists())
+
+    def test_14_cancel_alerts_host_and_alerts_page_needs_login(self):
+        self.client.login(username="notif_host", password=TEST_PASSWORD)
+        self.client.post(reverse("scrims:scrim_status", args=[self.scrim.pk]), {"status": "CANCELLED"})
+        self.assertTrue(Notification.objects.filter(recipient=self.host_mgr, message__startswith="Match cancelled").exists())
+        res = self.client.get(reverse("scrims:notifications"))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Match cancelled")
+        self.assertFalse(Notification.objects.filter(recipient=self.host_mgr, is_read=False).exists())
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("scrims:notifications")).status_code, 302)
+
+
+class AvailabilityAndTierTests(TestCase):
+    def setUp(self):
+        self.mgr_a = User.objects.create_user(
+            username="avail_a", email="avail_a@scrimsync.test", password=TEST_PASSWORD, role="TEAM_MANAGER")
+        self.mgr_b = User.objects.create_user(
+            username="avail_b", email="avail_b@scrimsync.test", password=TEST_PASSWORD, role="TEAM_MANAGER")
+        self.team_a = Team.objects.create(
+            name="Avail A", tag="AVA", game_title="MLBB", skill_tier="SEMI_PRO", manager=self.mgr_a)
+        self.team_b = Team.objects.create(
+            name="Avail B", tag="AVB", game_title="MLBB", skill_tier="SEMI_PRO", manager=self.mgr_b)
+
+    def test_15_add_slot_and_see_matching_team(self):
+        self.client.login(username="avail_a", password=TEST_PASSWORD)
+        slot = {"available_date": "2026-12-20", "time_slot": "20:00"}
+        self.client.post(reverse("scrims:availability"), slot)
+        self.client.force_login(self.mgr_b)
+        self.client.post(reverse("scrims:availability"), slot)
+        self.client.force_login(self.mgr_a)
+        res = self.client.get(reverse("scrims:availability"))
+        self.assertContains(res, "[AVB] Avail B is also free")
+
+    def test_16_skill_tier_filter_on_scrim_board(self):
+        Scrimmage.objects.create(
+            host_team=self.team_a, created_by=self.mgr_a,
+            scheduled_at=timezone.now() + timedelta(days=3), match_format="BO3", status="OPEN")
+        self.client.login(username="avail_a", password=TEST_PASSWORD)
+        res = self.client.get(reverse("scrims:scrim_list"), {"tier": "PRO"})
+        self.assertEqual(len(res.context["scrimmages"]), 0)
+        res = self.client.get(reverse("scrims:scrim_list"), {"tier": "SEMI_PRO"})
+        self.assertEqual(len(res.context["scrimmages"]), 1)

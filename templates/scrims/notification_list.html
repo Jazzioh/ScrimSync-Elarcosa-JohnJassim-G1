@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Alerts | ScrimSync{% endblock %}
+
+{% block content %}
+<div class="ewc-card">
+    <h2>Match Alerts</h2>
+    {% if notifications %}
+        <ul class="list-unstyled">
+            {% for n in notifications %}
+                <li class="{% if n.pk in unread_ids %}fw-bold{% endif %}">
+                    {{ n.message }}
+                    <small class="text-muted">{{ n.created_at|date:"M d, H:i" }}</small>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>No alerts yet.</p>
+    {% endif %}
+</div>
+{% endblock %}

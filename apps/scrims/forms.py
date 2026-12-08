@@ -4,6 +4,7 @@ from apps.accounts.models import User
 from django.db.models import Q
 from django.utils import timezone
 from .models import (
+    Availability,
     Scrimmage,
     Team,
     TeamJoinRequest,
@@ -24,6 +25,16 @@ def _has_2hour_conflict(team, scheduled_at, exclude_pk=None):
     if exclude_pk:
         qs = qs.exclude(pk=exclude_pk)
     return qs.exists()
+
+
+class AvailabilityForm(forms.ModelForm):
+    class Meta:
+        model = Availability
+        fields = ["available_date", "time_slot"]
+        widgets = {
+            "available_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "time_slot": forms.TimeInput(attrs={"class": "form-control", "type": "time"}),
+        }
 
 
 class TeamForm(forms.ModelForm):

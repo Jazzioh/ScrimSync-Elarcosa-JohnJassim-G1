@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block title %}Availability | ScrimSync{% endblock %}
+
+{% block content %}
+<div class="ewc-page-header">
+    <div>
+        <span class="ewc-kicker">Scheduling</span>
+        <h2 class="mb-0">Team Availability</h2>
+        <p class="text-muted mb-0">Mark the times your squad can scrimmage. Teams in your game and skill tier with matching times appear below.</p>
+    </div>
+</div>
+
+{% if not team %}
+    <div class="ewc-card"><p>You need a squad before you can set availability.</p></div>
+{% else %}
+<div class="ewc-card mb-3">
+    <h4>Add a time slot for [{{ team.tag }}] {{ team.name }}</h4>
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end">
+        {% csrf_token %}
+        <div>
+            <label class="form-label">Date</label>
+            {{ form.available_date }}
+        </div>
+        <div>
+            <label class="form-label">Start time</label>
+            {{ form.time_slot }}
+        </div>
+        <button type="submit" class="ewc-btn ewc-btn-primary">Add slot</button>
+    </form>
+    {% if form.non_field_errors %}<p class="text-danger mt-2">{{ form.non_field_errors.0 }}</p>{% endif %}
+</div>
+
+<div class="ewc-card mb-3">
+    <h4>Your open slots</h4>
+    {% if slots %}
+        <ul class="list-unstyled">
+            {% for slot in slots %}
+                <li class="d-flex gap-2 align-items-center mb-1">
+                    {{ slot.available_date|date:"D, M d" }} at {{ slot.time_slot|time:"H:i" }}
+                    <form method="post" action="{% url 'scrims:availability_delete' slot.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="ewc-btn ewc-btn-outline ewc-btn-sm">Remove</button>
+                    </form>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="text-muted">No slots yet.</p>
+    {% endif %}
+</div>
+
+<div class="ewc-card">
+    <h4>Matching teams ({{ team.game_title }}, {{ team.get_skill_tier_display }})</h4>
+    {% if matches %}
+        <ul class="list-unstyled">
+            {% for m in matches %}
+                <li class="mb-2">
+                    [{{ m.team.tag }}] {{ m.team.name }} is also free {{ m.available_date|date:"D, M d" }} at {{ m.time_slot|time:"H:i" }}.
+                    <a href="{% url 'scrims:scrim_create' %}?date={{ m.available_date|date:'Y-m-d' }}&time={{ m.time_slot|time:'H:i' }}" class="ewc-btn ewc-btn-sm ewc-btn-dark">Post challenge for this time</a>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="text-muted">No teams with matching times yet. Add more slots, or check back later.</p>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock %}
